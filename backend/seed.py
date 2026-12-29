@@ -11,7 +11,7 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 from PIL import Image, ImageDraw
-from backend.database import SessionLocal, engine, Base
+from backend.database import SessionLocal, engine, Base, run_schema_migrations, backfill_derived_state
 from backend.models import Road, Complaint
 from backend.ai_detector import EVIDENCE_DIR, draw_damage_annotations
 
@@ -108,6 +108,7 @@ def seed_database():
        with real engineers, contractor names, DLP dates, and 3-level budgets.
     """
     Base.metadata.create_all(bind=engine)
+    run_schema_migrations()
     db = SessionLocal()
 
     try:
@@ -117,6 +118,7 @@ def seed_database():
 
         if has_mp and has_blr:
             print("[RoadWatch DB] Database already contains MP and Bengaluru road records. Skipping seed.")
+            backfill_derived_state()
             return
 
         # 1. Seed Kothri Kalan & Sehore (MP) Roads
@@ -577,6 +579,9 @@ def seed_database():
         raise
     finally:
         db.close()
+
+    # Safely ensure base_rhi, active_complaints_count, dlp_status & resolved_at are synced
+    backfill_derived_state()
 
 if __name__ == "__main__":
     seed_database()
