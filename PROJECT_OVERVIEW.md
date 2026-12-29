@@ -1,6 +1,6 @@
 # RoadWatch — Project Overview & Agent Reference
 
-> **Last Updated:** 2026-12-30 | **Commit:** `c6e1eec` | **Scope:** Portal Home flowchart & scrollable civic audit sections
+> **Last Updated:** 2026-12-30 | **Commit:** `c6e1eec` | **Scope:** GIS map basemap switcher, zoom-responsive road casing & defect pins
 
 ---
 
@@ -57,7 +57,7 @@
 | `backend/static/evidence/` | Saved annotated JPEGs (`seed_*.jpg`, `blr_*.jpg` tracked; `rw_evidence_*`, `*.mp4` gitignored) |
 | `frontend/index.html` | HTML shell, Leaflet CDN CSS, Google Fonts (`Playfair Display`, `Plus Jakarta Sans`, `JetBrains Mono`) |
 | `frontend/vite.config.js` | Vite 6 + React + Tailwind v4 plugin config and `/api` + `/static` dev proxy |
-| `frontend/src/index.css` | Font utility classes, `.tabular-nums`, scrollbars, Leaflet popup overrides, keyframe animations, `@media print` brief rules |
+| `frontend/src/index.css` | Font utility classes, `.tabular-nums`, scrollbars, basemap tile-pane filters, zoom/attribution & custom `.rw-defect-popup` styles, pin pulse keyframes, `@media print` brief rules |
 | `frontend/src/main.jsx` | React 19 `StrictMode` root mount |
 | `frontend/src/App.jsx` | `RoadWatchProvider` + `BrowserRouter` + `ScrollToTop` + `AppShell` (`WorkspaceSidebar` + `AuditAssistantDrawer`) with 8 routes & `*` → `/` fallback |
 | `frontend/src/context/RoadWatchContext.jsx` | Shared state (`activeRole`, `assistantOpen`), API fetches, optimistic `addNewComplaint` & `updateComplaintStatus` |
@@ -68,7 +68,7 @@
 | `frontend/src/components/AuditAssistantDrawer.jsx` | Right slide-over `Ask RoadWatch` quick audit drawer: client-side preset & free-text queries from `RoadWatchContext` with clickable deep links |
 | `frontend/src/components/AuditFlowchart.jsx` | Responsive 5-stage accountability pipeline flowchart w/ SVG connectors, live counts, clickable `<Link>` nodes, and interactive stage-detail bar |
 | `frontend/src/components/Breadcrumbs.jsx` | Reusable muted/monospace clickable breadcrumb trail for all sub-pages (omitted on `/`) |
-| `frontend/src/components/MapView.jsx` | Free OpenStreetMap `TileLayer`, color-coded polylines, severity pins, floating filter pill bar |
+| `frontend/src/components/MapView.jsx` | Minimalist basemap switcher (`Audit Light`, `Muted Streets`, `Satellite`), dual-layer casing w/ zoom-responsive road thickness & focus mode, zoom-gated micro defect pins (`15+` / `14+` selected) w/ Civic Audit overview popups, filter pill bar & bottom legend |
 | `frontend/src/components/RoadDetailDrawer.jsx` | Right slide-over (`sm:w-[480px]`) road dossier: RHI, DLP, engineers, 3-level budget, defects, profile link |
 | `frontend/src/components/EvidenceModal.jsx` | Centered modal (`max-w-3xl`) for annotated photo, metrics, routing, status buttons |
 | `frontend/src/pages/PortalHomePage.jsx` | `/` — Hero, region switcher, `Ask RoadWatch` pill, 4-stat KPI strip (`whitespace-nowrap` INR), `AuditFlowchart`, Fiscal & SLA flow diagram, stacked health breakdown, escalations/repeat-failure preview, 3-card methodology band |
@@ -119,12 +119,12 @@
 | `AuditAssistantDrawer.jsx` | `open, onClose` | Right slide-over `Ask RoadWatch` quick audit drawer with preset & free-text context-computed answers and deep links |
 | `AuditFlowchart.jsx` | none (reads context) | Interactive 5-stage pipeline flowchart (`Capture & EXIF` → `Repair Verification`) with live badges, `<Link>` nodes & detail bar |
 | `Breadcrumbs.jsx` | `items: { label, to? }[], className?` | Monospace clickable breadcrumb trail on all sub-pages (omitted on `/`) |
-| `MapView.jsx` | `region, roads, complaints, selectedRoad, onSelectRoad, onSelectComplaint, onPickCoordinates` | OSM tiles, `ALL/CRITICAL/NH/SH/MDR` filter pills, `flyTo` on region change, click marker |
+| `MapView.jsx` | `region, roads, complaints, selectedRoad, onSelectRoad, onSelectComplaint, onPickCoordinates` | `Audit Light` (Esri Light Gray Canvas, `maxNativeZoom: 16`; CARTO Positron requires API key), `Muted Streets` (filtered OSM), `Satellite` (Esri World Imagery), dual-layer casing, zoom-responsive thickness, focus mode, zoom-gated defect micro-pins (`15+`, or `14+` selected) w/ quick-overview popups (`Full Case Details →`, `All X Damages on Road`), auto-close popup on road select, bottom legend & zoom hint |
 | `RoadDetailDrawer.jsx` | `road, onClose, onSelectComplaint` | Health index, DLP warranty, EE/AE contacts (contractor link), 3-level budget, defects, `View Full Road Profile →` |
 | `EvidenceModal.jsx` | `complaint, onClose, onStatusUpdated` | Annotated evidence image (`resolveEvidenceUrl`), 4-metric grid, routing record, lifecycle toggle |
 | `PortalHomePage.jsx` | `/` | Hero, region toggle, `Ask RoadWatch` pill, 4-stat KPI strip, `AuditFlowchart`, Fiscal & SLA flow, stacked category health, escalations/repeat-failure preview, methodology band |
 | `OverviewPage.jsx` | `/overview` | Breadcrumbs, region toggle (`MP`/`BLR`), 4 KPI cols, top 5 roads (profile/contractor/map links), top 4 SLA cases |
-| `MapPage.jsx` | `/map` | Thin breadcrumb strip + full-viewport `MapView` + conditional `RoadDetailDrawer` & `EvidenceModal` |
+| `MapPage.jsx` | `/map` | Thin breadcrumb strip + responsive full-height `MapView` (`100dvh-7rem` mobile / `100vh-4rem` desktop) + conditional `RoadDetailDrawer` & `EvidenceModal` |
 | `InspectPage.jsx` | `/inspect` | Breadcrumbs, file dropzone, 4 canvas presets, road/GPS form, receipt w/ case link |
 | `LedgerPage.jsx` | `/ledger` | Breadcrumbs, search + Region/Severity/Status filters, 6-col table (road & ticket links, row click opens modal) |
 | `RoadProfilePage.jsx` | `/roads/:roadId` | Dedicated road page: jurisdiction, contractor link, RHI, length, budget red flags, DLP, engineers, linked complaints |
@@ -201,6 +201,7 @@
 
 | Date | Scope | Summary of Change |
 | :--- | :--- | :--- |
+| 2026-12-30 | Frontend / Docs | Upgraded GIS map (`MapView.jsx`, `index.css`, `MapPage.jsx`): minimalist basemap switcher (`Audit Light` via Esri World Light Gray Canvas — CARTO Positron now requires API key, `Muted Streets` filtered OSM, `Satellite` Esri Imagery), dual-layer halo casing & zoom-responsive road thickness with focus mode, zoom-gated tappable micro defect pins (`15+`, or `14+` selected road) with Civic Audit overview popups, auto-closing popup on road selection, and bottom legend/zoom hint. |
 | 2026-12-30 | Frontend / Docs | Replaced duplicate `PortalHomePage` workspace cards with `AuditFlowchart`, Fiscal & SLA flow diagram, stacked road-class health bars, escalations/repeat-failure preview, methodology band, and fixed KPI 4 `Cr` wrap. |
 | 2026-12-30 | Frontend / Docs | Added `WorkspaceSidebar` left rail & mobile drawer, `AuditAssistantDrawer` (`Ask RoadWatch`), `OverviewPage` 8/4 bento analytics & print brief, `LedgerPage` `?class=` filter, Indian `formatLakhs`/duration helpers, `activeRole`/`assistantOpen` context state, and responsive mobile `Header` fix. |
 | 2026-12-29 | Frontend / Docs | Added `PortalHomePage` (`/`), `Breadcrumbs`, `navigation.js`, deep-link pages (`/roads/:roadId`, `/contractors/:contractorSlug`, `/cases/:ticketId`), `ScrollToTop`, clickable links, and baseline `PROJECT_OVERVIEW.md` + `AGENTS.md`. |
