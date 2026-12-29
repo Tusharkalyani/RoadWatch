@@ -263,8 +263,17 @@ export function RoadWatchProvider({ children }) {
     });
   }, []);
 
+  const fetchSeqRef = useRef(0);
+  const retryTimerRef = useRef(null);
+
   const fetchData = useCallback(
-    async (region = currentRegion, { silent = false } = {}) => {
+    async (region = currentRegion, { silent = false, retryCount = 0 } = {}) => {
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+      const seq = ++fetchSeqRef.current;
+
       try {
         if (silent) {
           setSyncing(true);
@@ -278,6 +287,10 @@ export function RoadWatchProvider({ children }) {
           axios.get(`/api/overview?region=${region}`),
           axios.get(`/api/contractors?region=${region}`),
         ]);
+
+        // Discard stale responses if user switched region mid-flight
+        if (seq !== fetchSeqRef.current) return;
+
         const nextRoads = roadsRes.data || [];
         const nextComplaints = compRes.data || [];
         setRoads(nextRoads);
@@ -299,13 +312,22 @@ export function RoadWatchProvider({ children }) {
           return match || prevSelected;
         });
       } catch (err) {
+        if (seq !== fetchSeqRef.current) return;
         console.error('Failed to fetch RoadWatch data:', err);
         setError(
           'Could not connect to the backend server. Please verify FastAPI is running on port 8000.'
         );
+        // Auto-retry transient backend restart hiccups without wiping already-loaded data
+        if (!silent && retryCount < 2) {
+          retryTimerRef.current = setTimeout(() => {
+            fetchData(region, { silent: false, retryCount: retryCount + 1 });
+          }, 1500);
+        }
       } finally {
-        setLoading(false);
-        setSyncing(false);
+        if (seq === fetchSeqRef.current) {
+          setLoading(false);
+          setSyncing(false);
+        }
       }
     },
     [currentRegion]
@@ -313,6 +335,12 @@ export function RoadWatchProvider({ children }) {
 
   useEffect(() => {
     fetchData(currentRegion);
+    return () => {
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+    };
   }, [currentRegion]);
 
   const changeRegion = useCallback((newRegion) => {

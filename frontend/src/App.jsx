@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { RoadWatchProvider, useRoadWatch } from './context/RoadWatchContext';
 import Header from './components/Header';
 import WorkspaceSidebar from './components/WorkspaceSidebar';
@@ -23,7 +24,7 @@ function ScrollToTop() {
 }
 
 function AppShell() {
-  const { assistantOpen, setAssistantOpen } = useRoadWatch();
+  const { assistantOpen, setAssistantOpen, error, syncing, refreshData } = useRoadWatch();
 
   return (
     <div className="min-h-screen bg-[#FAF9F6] text-[#1E293B] flex flex-col font-sans selection:bg-[#B48A3E]/20 selection:text-[#0F2342]">
@@ -31,6 +32,26 @@ function AppShell() {
       <div className="flex-1 flex flex-col lg:flex-row min-w-0">
         <WorkspaceSidebar />
         <main className="flex-1 min-w-0">
+          {error && (
+            <div
+              role="alert"
+              className="bg-rose-50 border-b border-rose-200 px-4 sm:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-900 print-hide"
+            >
+              <span className="inline-flex items-center gap-2 font-medium">
+                <AlertTriangle className="w-4 h-4 text-[#B91C1C] shrink-0" />
+                <span>{error}</span>
+              </span>
+              <button
+                type="button"
+                onClick={refreshData}
+                disabled={syncing}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-white border border-rose-300 hover:border-[#0F2342] text-[#0F2342] font-semibold text-[11px] transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3 h-3 text-[#B48A3E] ${syncing ? 'animate-spin' : ''}`} />
+                <span>{syncing ? 'Retrying…' : 'Retry Connection'}</span>
+              </button>
+            </div>
+          )}
           <Routes>
             <Route path="/" element={<PortalHomePage />} />
             <Route path="/overview" element={<OverviewPage />} />
