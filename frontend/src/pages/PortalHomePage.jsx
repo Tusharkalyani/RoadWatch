@@ -22,6 +22,7 @@ import {
   getHealthTone,
   getRoadBadgeStyle,
   getSlaInfo,
+  isActiveStatus,
   roadPath,
 } from '../utils/navigation';
 
@@ -79,12 +80,13 @@ export default function PortalHomePage() {
 
   // SLA Flow Breakdown
   const slaFlow = useMemo(() => {
-    const unresolved = complaints.filter((c) => c.status !== 'Resolved');
+    const unresolved = complaints.filter((c) => isActiveStatus(c.status));
     const overdue = unresolved.filter((c) => getSlaInfo(c.sla_deadline).overdue).length;
     const withinSla = Math.max(0, unresolved.length - overdue);
     const resolved =
+      stats?.resolved_complaints_count ??
       stats?.resolved_complaints ??
-      complaints.filter((c) => c.status === 'Resolved').length;
+      complaints.filter((c) => !isActiveStatus(c.status)).length;
     const total = Math.max(1, overdue + withinSla + resolved);
 
     return {
@@ -140,7 +142,7 @@ export default function PortalHomePage() {
   // Priority Escalations Preview
   const priorityEscalations = useMemo(() => {
     return complaints
-      .filter((c) => c.status !== 'Resolved')
+      .filter((c) => isActiveStatus(c.status))
       .map((c) => ({ ...c, sla: getSlaInfo(c.sla_deadline) }))
       .sort((a, b) => {
         if (a.sla.overdue !== b.sla.overdue) return a.sla.overdue ? -1 : 1;
@@ -297,10 +299,10 @@ export default function PortalHomePage() {
                 Active SLA Complaints
               </span>
               <div className="text-3xl leading-tight font-serif font-bold text-[#B91C1C] tabular-nums">
-                {stats?.open_complaints ?? 0}
+                {stats?.active_sla_complaints ?? stats?.open_complaints ?? 0}
               </div>
               <span className="text-xs text-[#64748B] block">
-                {stats?.critical_alerts ?? 0} Critical (48h statutory deadline)
+                {stats?.critical_sla_count ?? stats?.critical_alerts ?? 0} Critical (48h statutory deadline)
               </span>
             </div>
 

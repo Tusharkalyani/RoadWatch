@@ -29,6 +29,7 @@ import {
   getHealthTone,
   getRoadBadgeStyle,
   getSlaInfo,
+  isActiveStatus,
   roadPath,
   slugify,
 } from '../utils/navigation';
@@ -149,7 +150,7 @@ export default function OverviewPage() {
 
   // Operational Snapshot 2x2 Tile Metrics
   const snapshot = useMemo(() => {
-    const unresolved = complaints.filter((c) => c.status !== 'Resolved');
+    const unresolved = complaints.filter((c) => isActiveStatus(c.status));
     const criticalSlas = unresolved.filter((c) => c.severity === 'Critical').length;
     const overdueHours = unresolved
       .map((c) => getSlaInfo(c.sla_deadline))
@@ -179,7 +180,7 @@ export default function OverviewPage() {
   // Priority Action Card tailored subtly to active Demo Role
   const priorityAction = useMemo(() => {
     const unresolved = complaints
-      .filter((c) => c.status !== 'Resolved')
+      .filter((c) => isActiveStatus(c.status))
       .map((c) => ({ ...c, sla: getSlaInfo(c.sla_deadline) }))
       .sort((a, b) => (a.sla.diffHours ?? 99999) - (b.sla.diffHours ?? 99999));
 
@@ -269,10 +270,10 @@ export default function OverviewPage() {
       const sortTime = c.created_at ? new Date(c.created_at).getTime() : 0;
       return {
         id: `c-${c.id || c.tracking_id}`,
-        kind: c.status === 'Resolved' ? 'resolved' : sla.overdue ? 'overdue' : 'escalation',
+        kind: !isActiveStatus(c.status) ? 'resolved' : sla.overdue ? 'overdue' : 'escalation',
         title: `${c.tracking_id} · ${c.damage_type}`,
         description:
-          c.status === 'Resolved'
+          !isActiveStatus(c.status)
             ? `Marked Resolved — ${c.routed_authority}`
             : sla.overdue
             ? `${sla.text} (${sla.rawHours}h) — ${c.severity} SLA breach`
@@ -308,7 +309,7 @@ export default function OverviewPage() {
 
   // Top 4 critical or high priority unresolved complaints (existing panel preserved)
   const priorityComplaints = complaints
-    .filter((c) => c.status !== 'Resolved')
+    .filter((c) => isActiveStatus(c.status))
     .slice(0, 4);
   const displayComplaints = priorityComplaints.length > 0 ? priorityComplaints : complaints.slice(0, 4);
 
@@ -467,10 +468,10 @@ export default function OverviewPage() {
                 Active SLA Complaints
               </span>
               <div className="text-3xl font-serif font-bold text-[#B91C1C] tabular-nums">
-                {stats?.open_complaints ?? 0}
+                {stats?.active_sla_complaints ?? stats?.open_complaints ?? 0}
               </div>
               <span className="text-xs text-[#64748B] block">
-                {stats?.critical_alerts ?? 0} Critical (48h statutory deadline)
+                {stats?.critical_sla_count ?? stats?.critical_alerts ?? 0} Critical (48h statutory deadline)
               </span>
             </div>
 

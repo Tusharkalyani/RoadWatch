@@ -4,6 +4,7 @@ import { RoadWatchProvider, useRoadWatch } from './context/RoadWatchContext';
 import Header from './components/Header';
 import WorkspaceSidebar from './components/WorkspaceSidebar';
 import AuditAssistantDrawer from './components/AuditAssistantDrawer';
+import ActionToast from './components/ActionToast';
 import PortalHomePage from './pages/PortalHomePage';
 import OverviewPage from './pages/OverviewPage';
 import MapPage from './pages/MapPage';
@@ -47,6 +48,7 @@ function AppShell() {
         open={assistantOpen}
         onClose={() => setAssistantOpen(false)}
       />
+      <ActionToast />
     </div>
   );
 }

@@ -8,6 +8,7 @@ import {
   formatLakhs,
   getBudgetUtilizationPct,
   getSlaInfo,
+  isActiveStatus,
   roadPath,
   slugify,
 } from '../utils/navigation';
@@ -57,7 +58,7 @@ function computeAuditAnswer(question, { roads, complaints, stats, currentRegion 
   // 2. Critical overdue SLA complaints
   if (q.includes('overdue') || q.includes('critical') || q.includes('sla') || q.includes('complaint') || q.includes('ticket')) {
     const overdue = complaints
-      .filter((c) => c.status !== 'Resolved')
+      .filter((c) => isActiveStatus(c.status))
       .map((c) => ({ ...c, sla: getSlaInfo(c.sla_deadline) }))
       .filter((c) => c.severity === 'Critical' || c.sla.overdue)
       .sort((a, b) => (a.sla.diffHours ?? 0) - (b.sla.diffHours ?? 0));

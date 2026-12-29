@@ -152,6 +152,124 @@ export const SEVERITY_BADGES = {
 
 export const STATUS_BADGES = {
   Open: 'bg-amber-50 text-amber-800 border-amber-200',
+  Acknowledged: 'bg-indigo-50 text-indigo-800 border-indigo-200',
   'In Progress': 'bg-sky-50 text-sky-800 border-sky-200',
+  'Pending Verification': 'bg-[#FDF8EE] text-[#B48A3E] border-[#B48A3E]/40',
   Resolved: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  Reopened: 'bg-rose-50 text-rose-800 border-rose-200',
 };
+
+export const COMPLAINT_STATUS_OPTIONS = [
+  'Open',
+  'Acknowledged',
+  'In Progress',
+  'Pending Verification',
+  'Resolved',
+  'Reopened',
+];
+
+export const RESOLVED_STATUSES = ['Resolved', 'Repaired', 'Closed'];
+
+export function isResolvedStatus(status) {
+  return RESOLVED_STATUSES.includes(String(status || '').trim());
+}
+
+export function isActiveStatus(status) {
+  return !isResolvedStatus(status);
+}
+
+export const SEVERITY_PENALTIES = {
+  Critical: 12,
+  High: 7,
+  Medium: 3,
+  Low: 1,
+};
+
+export const MAX_DEFECT_PENALTY = 60;
+
+export function computeActiveDeduction(complaintsList = []) {
+  let total = 0;
+  for (const c of complaintsList) {
+    if (!isActiveStatus(c?.status)) continue;
+    total += SEVERITY_PENALTIES[c?.severity] ?? 3;
+  }
+  return Math.min(MAX_DEFECT_PENALTY, Number(total.toFixed(1)));
+}
+
+export function parseDlpDate(value) {
+  if (!value) return null;
+  const text = String(value).trim();
+  if (!text) return null;
+  let m = text.match(/^(\d{2})[./-](\d{2})[./-](\d{4})$/);
+  if (m) {
+    const dt = new Date(Date.UTC(Number(m[3]), Number(m[2]) - 1, Number(m[1])));
+    return Number.isNaN(dt.getTime()) ? null : dt;
+  }
+  m = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) {
+    const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+    return Number.isNaN(dt.getTime()) ? null : dt;
+  }
+  const parsed = new Date(text);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+export function computeOptimisticDlpStatus(dlpExpiryDate, activeCount) {
+  const expiry = parseDlpDate(dlpExpiryDate);
+  if (!expiry) return 'N/A';
+  const now = new Date();
+  const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  if (expiry.getTime() >= todayUtc) {
+    return activeCount > 0 ? 'Breach' : 'Active';
+  }
+  return 'Expired';
+}
+
+export const GRADE_BADGES = {
+  A: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  B: 'bg-slate-100 text-[#0F2342] border-slate-300',
+  C: 'bg-amber-50 text-amber-800 border-amber-200',
+  D: 'bg-rose-50 text-rose-800 border-rose-200',
+};
+
+export const DLP_STATUS_BADGES = {
+  Active: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  Breach: 'bg-rose-50 text-rose-800 border-rose-200',
+  Expired: 'bg-slate-100 text-[#64748B] border-[#CBD5E1]',
+  'N/A': 'bg-slate-50 text-[#94A3B8] border-[#E2E8F0]',
+};
+
+export function formatCrores(val) {
+  const num = Number(val) || 0;
+  return `₹${num.toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })} Cr`;
+}
+
+export function csvEscape(value) {
+  if (value === null || value === undefined) return '';
+  const str = String(value);
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export function downloadCsv(filename, headers, rows) {
+  const lines = [
+    headers.map(csvEscape).join(','),
+    ...rows.map((row) => row.map(csvEscape).join(',')),
+  ];
+  const blob = new Blob([`\uFEFF${lines.join('\r\n')}`], {
+    type: 'text/csv;charset=utf-8;',
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', filename);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}

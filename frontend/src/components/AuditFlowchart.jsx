@@ -9,7 +9,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { useRoadWatch } from '../context/RoadWatchContext';
-import { getSlaInfo } from '../utils/navigation';
+import { getSlaInfo, isActiveStatus } from '../utils/navigation';
 
 /**
  * Interactive 5-stage Civic Accountability Pipeline Flowchart.
@@ -20,16 +20,24 @@ export default function AuditFlowchart() {
   const [activeId, setActiveId] = useState('capture');
 
   const stages = useMemo(() => {
-    const totalComplaints = stats?.total_complaints ?? complaints.length;
-    const openComplaints =
-      stats?.open_complaints ??
-      complaints.filter((c) => c.status !== 'Resolved').length;
+    const ps = stats?.pipeline_stages;
+    const totalComplaints = ps?.captured ?? stats?.total_complaints ?? complaints.length;
+    const aiVerifiedCount =
+      ps?.ai_verified ?? complaints.filter((c) => (Number(c.confidence) || 0) > 0).length;
+    const activeComplaints =
+      ps?.sla_escalated ??
+      stats?.active_sla_complaints ??
+      complaints.filter((c) => isActiveStatus(c.status)).length;
     const resolvedComplaints =
+      ps?.repaired_verified ??
+      stats?.resolved_complaints_count ??
       stats?.resolved_complaints ??
-      complaints.filter((c) => c.status === 'Resolved').length;
-    const overdueCount = complaints
-      .filter((c) => c.status !== 'Resolved')
-      .filter((c) => getSlaInfo(c.sla_deadline).overdue).length;
+      complaints.filter((c) => !isActiveStatus(c.status)).length;
+    const overdueCount =
+      stats?.overdue_sla_count ??
+      complaints
+        .filter((c) => isActiveStatus(c.status))
+        .filter((c) => getSlaInfo(c.sla_deadline).overdue).length;
 
     const avgConfidence = complaints.length
       ? Math.round(
@@ -39,8 +47,13 @@ export default function AuditFlowchart() {
         )
       : 0;
 
-    const dlpTrackedCount = roads.filter((r) => Boolean(r.dlp_expiry_date)).length;
-    const mappedCount = stats?.total_roads ?? roads.length;
+    const dlpTrackedCount =
+      stats?.dlp_tracked_count ?? roads.filter((r) => Boolean(r.dlp_expiry_date)).length;
+    const dlpBreachCount =
+      ps?.dlp_flagged ??
+      stats?.dlp_breach_count ??
+      roads.filter((r) => r.dlp_status === 'Breach').length;
+    const mappedCount = stats?.total_stretches ?? stats?.total_roads ?? roads.length;
 
     const healthyCount = roads.filter(
       (r) => (Number(r.road_health_score) || 0) >= 70
@@ -67,37 +80,43 @@ export default function AuditFlowchart() {
         id: 'yolo',
         step: '02',
         title: 'YOLOv8 AI Scan',
-        badge: complaints.length ? `${avgConfidence}% avg conf` : 'Model ready',
+        badge: `${aiVerifiedCount} verified`,
         badgeTone: 'bg-[#FDF8EE] text-[#B48A3E] border-[#B48A3E]/30',
         icon: Cpu,
         to: '/inspect',
         cta: 'Open AI Inspector',
         summary:
           'Trained YOLOv8 weights classify potholes, cracks, and surface blur, compute bounding-box severity, and generate an annotated audit frame.',
-        metricLabel: 'Defects Scanned',
-        metricValue: `${totalComplaints} · ${complaints.length ? `${avgConfidence}% conf` : 'Active'}`,
+        metricLabel: 'AI Verified',
+        metricValue: `${aiVerifiedCount} · ${complaints.length ? `${avgConfidence}% avg conf` : 'Active'}`,
       },
       {
         id: 'dlp',
         step: '03',
         title: 'DLP & Contract Check',
-        badge: dlpTrackedCount
-          ? `${dlpTrackedCount} under DLP`
-          : `${mappedCount} mapped`,
-        badgeTone: 'bg-[#FAF9F6] text-[#0F2342] border-[#CBD5E1]',
+        badge:
+          dlpBreachCount > 0
+            ? `${dlpBreachCount} breach${dlpBreachCount === 1 ? '' : 'es'}`
+            : dlpTrackedCount
+            ? `${dlpTrackedCount} tracked`
+            : `${mappedCount} mapped`,
+        badgeTone:
+          dlpBreachCount > 0
+            ? 'bg-rose-50 text-rose-700 border-rose-200'
+            : 'bg-[#FAF9F6] text-[#0F2342] border-[#CBD5E1]',
         icon: ShieldCheck,
-        to: '/map',
-        cta: 'Inspect on GIS Map',
+        to: '/ledger?tab=roads',
+        cta: 'Inspect DLP Registry',
         summary:
           'Each defect is snapped to its OSM road stretch to verify the responsible agency (NHAI / PWD / BBMP), contractor liability, and Defect Liability Period.',
         metricLabel: 'Mapped Stretches',
-        metricValue: `${mappedCount.toLocaleString('en-IN')} (${dlpTrackedCount} DLP)`,
+        metricValue: `${mappedCount.toLocaleString('en-IN')} (${dlpBreachCount} DLP breach)`,
       },
       {
         id: 'sla',
         step: '04',
         title: 'SLA Escalation',
-        badge: overdueCount > 0 ? `${overdueCount} overdue` : `${openComplaints} active`,
+        badge: overdueCount > 0 ? `${overdueCount} overdue` : `${activeComplaints} active`,
         badgeTone:
           overdueCount > 0
             ? 'bg-rose-50 text-rose-700 border-rose-200'
@@ -108,7 +127,7 @@ export default function AuditFlowchart() {
         summary:
           'Statutory resolution clocks start immediately (48h Critical, 7d High, 15d Medium, 30d Low) with binding escalation paths in the public ledger.',
         metricLabel: 'Active / Overdue',
-        metricValue: `${openComplaints} open · ${overdueCount} overdue`,
+        metricValue: `${activeComplaints} active · ${overdueCount} overdue`,
       },
       {
         id: 'verify',

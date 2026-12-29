@@ -21,6 +21,7 @@ import {
   DEMO_ROLES,
   casePath,
   contractorPath,
+  isActiveStatus,
   roadPath,
   slugify,
 } from '../utils/navigation';
@@ -55,8 +56,11 @@ export default function WorkspaceSidebar() {
   const regionLabel =
     currentRegion === 'BLR' ? 'Bengaluru (BBMP)' : 'Kothri Kalan (MP)';
 
-  const totalMapped = stats?.total_roads ?? roads.length;
-  const activeSlaCount = stats?.open_complaints ?? complaints.filter((c) => c.status !== 'Resolved').length;
+  const totalMapped = stats?.total_stretches ?? stats?.total_roads ?? roads.length;
+  const activeSlaCount =
+    stats?.active_sla_complaints ??
+    stats?.open_complaints ??
+    complaints.filter((c) => isActiveStatus(c.status)).length;
 
   // Audit Coverage progress calculation (stretches meeting baseline health >= 50 vs total loaded)
   const coverage = useMemo(() => {
