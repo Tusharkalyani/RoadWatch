@@ -44,6 +44,12 @@
   z-index: 10;
 }
 
+.leaflet-container.cursor-crosshair,
+.leaflet-container.cursor-crosshair .leaflet-interactive,
+.leaflet-container.cursor-crosshair .leaflet-grab {
+  cursor: crosshair !important;
+}
+
 /* Basemap tile-pane styling per selected layer */
 .leaflet-tile-pane {
   transition: filter 0.25s ease;
@@ -218,6 +224,30 @@
 
 .defect-pin-pulse {
   animation: defect-pin-pulse 2.2s infinite ease-out;
+}
+
+/* Active Approached Hazard Radar Pulse (Drive Mode <= 120m) */
+@keyframes drive-hazard-pulse {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.9;
+  }
+  70% {
+    transform: scale(2.15);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(0.75);
+    opacity: 0;
+  }
+}
+
+.drive-hazard-pulse {
+  animation: drive-hazard-pulse 1.3s infinite ease-out;
+}
+
+.custom-vehicle-marker .drive-vehicle-arrow {
+  transition: transform 0.12s linear;
 }
 
 /* Subtle Royal Pulse for Critical Alerts */
