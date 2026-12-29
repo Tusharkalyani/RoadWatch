@@ -44,9 +44,75 @@
   z-index: 10;
 }
 
-/* High-clarity standard tiles */
+/* Basemap tile-pane styling per selected layer */
 .leaflet-tile-pane {
-  filter: saturate(1.05) contrast(1.02);
+  transition: filter 0.25s ease;
+}
+
+.map-mode-light .leaflet-tile-pane {
+  filter: none;
+}
+
+.map-mode-streets .leaflet-tile-pane {
+  filter: grayscale(75%) brightness(1.05) contrast(0.92);
+}
+
+.map-mode-satellite .leaflet-tile-pane {
+  filter: saturate(0.92) contrast(1.02);
+}
+
+/* Elegant Civic Audit Leaflet Attribution */
+.leaflet-control-attribution {
+  background: rgba(255, 255, 255, 0.88) !important;
+  backdrop-filter: blur(6px);
+  color: #64748B !important;
+  font-size: 9px !important;
+  padding: 2px 6px !important;
+  border-top-left-radius: 6px;
+  border-top: 1px solid #E2E8F0;
+  border-left: 1px solid #E2E8F0;
+  max-width: calc(100vw - 56px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.leaflet-control-attribution a {
+  color: #0F2342 !important;
+  text-decoration: none;
+}
+
+.leaflet-control-attribution a:hover {
+  color: #B48A3E !important;
+  text-decoration: underline;
+}
+
+/* Clean Zoom Control Styling */
+.leaflet-control-zoom {
+  border: 1px solid #E2E8F0 !important;
+  border-radius: 10px !important;
+  overflow: hidden;
+  box-shadow: 0 4px 12px -2px rgba(15, 35, 66, 0.1) !important;
+}
+
+.leaflet-control-zoom a {
+  background: rgba(255, 255, 255, 0.96) !important;
+  color: #0F2342 !important;
+  border-bottom: 1px solid #E2E8F0 !important;
+  font-weight: 600 !important;
+  width: 32px !important;
+  height: 32px !important;
+  line-height: 30px !important;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.leaflet-control-zoom a:last-child {
+  border-bottom: none !important;
+}
+
+.leaflet-control-zoom a:hover {
+  background: #FAF9F6 !important;
+  color: #B48A3E !important;
 }
 
 /* Elegant Royal Popup Styling */
@@ -57,6 +123,7 @@
   border-radius: 10px !important;
   box-shadow: 0 10px 25px -5px rgba(15, 35, 66, 0.12), 0 4px 6px -2px rgba(15, 35, 66, 0.05) !important;
   padding: 0 !important;
+  overflow: hidden;
 }
 
 .leaflet-popup-content {
@@ -67,14 +134,90 @@
 .leaflet-popup-tip {
   background: #FFFFFF !important;
   border: 1px solid #E2E8F0 !important;
+  box-shadow: none !important;
 }
 
 .leaflet-popup-close-button {
   color: #64748B !important;
   padding: 6px 8px !important;
+  width: 26px !important;
+  height: 26px !important;
+  font-size: 16px !important;
+  line-height: 1 !important;
+  transition: color 0.15s ease;
 }
+
 .leaflet-popup-close-button:hover {
   color: #0F2342 !important;
+}
+
+/* Custom Edge-to-Edge Civic Audit Defect Overview Popup */
+.rw-defect-popup .leaflet-popup-content-wrapper {
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 1px solid #E2E8F0 !important;
+  border-radius: 12px !important;
+  box-shadow: 0 14px 32px -6px rgba(15, 35, 66, 0.18), 0 4px 10px -2px rgba(15, 35, 66, 0.06) !important;
+}
+
+.rw-defect-popup .leaflet-popup-content {
+  margin: 0 !important;
+  width: 288px !important;
+  max-width: calc(100vw - 48px) !important;
+}
+
+.rw-defect-popup .leaflet-popup-close-button {
+  top: 8px !important;
+  right: 8px !important;
+  padding: 0 !important;
+  width: 22px !important;
+  height: 22px !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  color: #64748B !important;
+}
+
+.rw-defect-popup .leaflet-popup-close-button:hover {
+  background: #F1F5F9;
+  color: #0F2342 !important;
+}
+
+.rw-defect-popup a.rw-popup-primary-btn,
+.rw-defect-popup a.rw-popup-primary-btn:hover {
+  color: #FFFFFF !important;
+  text-decoration: none !important;
+}
+
+/* Micro defect pin hover feedback */
+.custom-defect-marker .rw-pin-dot {
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.custom-defect-marker:hover .rw-pin-dot {
+  transform: scale(1.22);
+  box-shadow: 0 3px 8px rgba(15, 35, 66, 0.35);
+}
+
+/* Restrained Critical Defect Pulse */
+@keyframes defect-pin-pulse {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.72;
+  }
+  70% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(0.85);
+    opacity: 0;
+  }
+}
+
+.defect-pin-pulse {
+  animation: defect-pin-pulse 2.2s infinite ease-out;
 }
 
 /* Subtle Royal Pulse for Critical Alerts */

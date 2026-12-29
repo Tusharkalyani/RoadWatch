@@ -19,7 +19,7 @@ export default function MapPage() {
   } = useRoadWatch();
 
   return (
-    <div className="relative w-full h-[calc(100vh-4rem)] flex flex-col bg-[#FAF9F6]">
+    <div className="relative w-full h-[calc(100dvh-7rem)] lg:h-[calc(100vh-4rem)] flex flex-col bg-[#FAF9F6]">
       <div className="bg-[#FAF9F6] border-b border-[#E2E8F0] px-4 sm:px-6 lg:px-8 py-2 shrink-0">
         <div className="max-w-7xl mx-auto">
           <Breadcrumbs
