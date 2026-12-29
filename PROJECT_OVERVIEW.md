@@ -1,0 +1,206 @@
+# RoadWatch — Project Overview & Agent Reference
+
+> **Last Updated:** 2026-12-30 | **Commit:** `c6e1eec` | **Scope:** Portal Home flowchart & scrollable civic audit sections
+
+---
+
+## 1. Project Summary & Current Scope
+- **What it is:** Map-first civic road accountability platform pairing **YOLOv8 road-defect detection** with **jurisdiction-based complaint routing** (NHAI / State PWD / RES / BBMP), **SLA tracking**, and **3-level fiscal transparency** (Sanctioned vs. Released vs. Spent).
+- **Supported regions:** `MP` — **Kothri Kalan / Sehore, Madhya Pradesh** (5 seeded stretches around `23.0775, 76.8513`) and `BLR` — **Bengaluru Urban / BBMP, Karnataka** (564 valid corridors ingested from `bengaluru_roads_master.csv` around `12.9450, 77.5850`).
+- **Core workflows:** Portal Home landing hub (`/`) → Executive KPI overview (`/overview`) → interactive road/pin map with slide-over dossier (`/map`) → photo upload/preset AI detection & auto-routing receipt (`/inspect`) → filterable complaint ledger & lifecycle modal (`/ledger`) → deep-link profiles (`/roads/:roadId`, `/contractors/:contractorSlug`, `/cases/:ticketId`).
+- **Standalone CLI demo:** `backend/run_dashcam_demo.py` samples MP4 frames (or generates `sample_dashcam.mp4`), runs YOLOv8 + contour fallback, overlays HUD telemetry, and saves annotated output & keyframes.
+
+---
+
+## 2. Tech Stack & Local Run Commands
+
+| Layer | Technology / Package | Version (`package.json` / `requirements.txt`) |
+| :--- | :--- | :--- |
+| **Frontend** | `react`, `react-dom` | `^19.0.0` |
+| **Routing / HTTP** | `react-router-dom`, `axios` | `^7.18.6`, `^1.7.9` |
+| **Maps / Icons** | `leaflet`, `react-leaflet`, `lucide-react` | `^1.9.4`, `^5.0.0`, `^0.475.0` |
+| **Build / Styling** | `vite`, `@vitejs/plugin-react`, `tailwindcss`, `@tailwindcss/vite` | `^6.1.0`, `^4.3.4`, `^4.0.0`, `^4.0.0` |
+| **Backend API** | `fastapi`, `uvicorn`, `python-multipart`, `pydantic` | `>=0.115.0`, `>=0.30.0`, `>=0.0.9`, `>=2.0.0` |
+| **Database** | `sqlalchemy` + SQLite (`roadwatch.db`) | `>=2.0.0` (stdlib `sqlite3`) |
+| **AI / Vision** | `ultralytics`, `torch`, `torchvision`, `opencv-python`, `pillow`, `numpy` | `>=8.2.0`, `>=2.0.0`, `>=0.15.0`, `>=4.8.0`, `>=10.0.0`, `>=1.24.0` |
+| **Utilities** | `requests` | `>=2.31.0` |
+
+**Local Run Commands (macOS / Linux):**
+- **One-click launcher:** `./start_demo.sh` (auto-detects conda `roadwatch-backend` or `.venv`, runs `python -m backend.seed`, installs `frontend/node_modules` if missing, launches both servers). Windows equivalents: `start_demo.ps1`, `start_demo.bat`.
+- **Backend (manual):** `source .venv/bin/activate && python -m backend.seed && python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000`
+- **Frontend (manual):** `cd frontend && npm install && npm run dev`
+- **Dashcam CLI:** `source .venv/bin/activate && python backend/run_dashcam_demo.py --headless --skip 2`
+- **Default URLs & Proxy:** Frontend `http://127.0.0.1:5173` | Backend `http://127.0.0.1:8000` | Swagger `/docs` | ML status `/api/ml/status`. `frontend/vite.config.js` proxies `/api` and `/static` → `http://127.0.0.1:8000` (`changeOrigin: true`).
+
+---
+
+## 3. Repository & File Map
+
+| Path | Responsibility |
+| :--- | :--- |
+| `README.md` | Setup guide, 5-step viva walkthrough, and scope overview |
+| `requirements.txt` | Python backend/ML dependency floors |
+| `start_demo.sh` / `.bat` / `.ps1` | Cross-platform one-click demo launchers |
+| `roadwatch.db` | Local SQLite DB (gitignored; auto-created & seeded on startup) |
+| `yolov8n.pt` | Generic COCO fallback weights (6.2 MB, gitignored) |
+| `models/roadwatch_yolov8.pt` | Custom YOLOv8 weights copy (6.0 MB, tracked; identical to `best.pt`) |
+| `backend/database.py` | SQLAlchemy engine (`DATABASE_URL` env or `roadwatch.db`), `SessionLocal`, `Base`, `get_db()` |
+| `backend/models.py` | ORM models `Road` and `Complaint` with `.to_dict()` serializers |
+| `backend/seed.py` | `REGION_ROUTING` map, synthetic evidence generator, MP + CSV BLR seeder |
+| `backend/main.py` | FastAPI app, CORS, `/static` mount, startup seed, REST + ML endpoints |
+| `backend/ai_detector.py` | Primary YOLOv8 loader, heuristic fallback, severity/SLA matrix, PIL HUD annotator |
+| `backend/ml/analyzer.py` | Standalone YOLOv8 analyzer used by `/api/ml/analyze` (returns raw JSON, no image write) |
+| `backend/ml/weights/best.pt` | Primary trained YOLOv8 weights (6.0 MB, tracked) |
+| `backend/ml/weights/last.pt` | Last-epoch YOLOv8 checkpoint (6.0 MB, tracked) |
+| `backend/run_dashcam_demo.py` | Video frame-sampling script with synthetic dashcam video generator & OpenCV HUD |
+| `backend/data/bengaluru_roads_master.csv` | Master Bengaluru road dataset (952 rows; 564 with valid `LINESTRING` geometries) |
+| `backend/static/evidence/` | Saved annotated JPEGs (`seed_*.jpg`, `blr_*.jpg` tracked; `rw_evidence_*`, `*.mp4` gitignored) |
+| `frontend/index.html` | HTML shell, Leaflet CDN CSS, Google Fonts (`Playfair Display`, `Plus Jakarta Sans`, `JetBrains Mono`) |
+| `frontend/vite.config.js` | Vite 6 + React + Tailwind v4 plugin config and `/api` + `/static` dev proxy |
+| `frontend/src/index.css` | Font utility classes, `.tabular-nums`, scrollbars, Leaflet popup overrides, keyframe animations, `@media print` brief rules |
+| `frontend/src/main.jsx` | React 19 `StrictMode` root mount |
+| `frontend/src/App.jsx` | `RoadWatchProvider` + `BrowserRouter` + `ScrollToTop` + `AppShell` (`WorkspaceSidebar` + `AuditAssistantDrawer`) with 8 routes & `*` → `/` fallback |
+| `frontend/src/context/RoadWatchContext.jsx` | Shared state (`activeRole`, `assistantOpen`), API fetches, optimistic `addNewComplaint` & `updateComplaintStatus` |
+| `frontend/src/utils/imageFallback.js` | `FALLBACK_EVIDENCE_FRAME` inline SVG data URI & `resolveEvidenceUrl()` |
+| `frontend/src/utils/navigation.js` | Pure URL slug/path builders, `DEMO_ROLES`, Indian `formatLakhs`, `formatDurationHours`, `getBudgetUtilizationPct`, `getSlaInfo`, `getHealthBand`, badge helpers |
+| `frontend/src/components/Header.jsx` | Sticky `#0F2342` top navbar (`h-16`) with logo (links to `/`) + 4 desktop text nav links (responsive `hidden md:flex`) |
+| `frontend/src/components/WorkspaceSidebar.jsx` | Sticky left workspace rail (`lg+`) / mobile slide-over drawer: active region badge, quick search dropdown, directory links w/ live badges, audit coverage bar, demo role switcher |
+| `frontend/src/components/AuditAssistantDrawer.jsx` | Right slide-over `Ask RoadWatch` quick audit drawer: client-side preset & free-text queries from `RoadWatchContext` with clickable deep links |
+| `frontend/src/components/AuditFlowchart.jsx` | Responsive 5-stage accountability pipeline flowchart w/ SVG connectors, live counts, clickable `<Link>` nodes, and interactive stage-detail bar |
+| `frontend/src/components/Breadcrumbs.jsx` | Reusable muted/monospace clickable breadcrumb trail for all sub-pages (omitted on `/`) |
+| `frontend/src/components/MapView.jsx` | Free OpenStreetMap `TileLayer`, color-coded polylines, severity pins, floating filter pill bar |
+| `frontend/src/components/RoadDetailDrawer.jsx` | Right slide-over (`sm:w-[480px]`) road dossier: RHI, DLP, engineers, 3-level budget, defects, profile link |
+| `frontend/src/components/EvidenceModal.jsx` | Centered modal (`max-w-3xl`) for annotated photo, metrics, routing, status buttons |
+| `frontend/src/pages/PortalHomePage.jsx` | `/` — Hero, region switcher, `Ask RoadWatch` pill, 4-stat KPI strip (`whitespace-nowrap` INR), `AuditFlowchart`, Fiscal & SLA flow diagram, stacked health breakdown, escalations/repeat-failure preview, 3-card methodology band |
+| `frontend/src/pages/OverviewPage.jsx` | `/overview` — Region toggle, `Ask RoadWatch` pill, 4-col KPI strip, 8/4 bento grid (benchmark, road-class breakdown, preserved road summary & SLA escalations, timeline, 2×2 snapshot, role-aware priority action, top compliant stretches, print brief) |
+| `frontend/src/pages/MapPage.jsx` | `/map` — Subtle breadcrumb strip + full-height map canvas, loading pill, drawer & modal |
+| `frontend/src/pages/InspectPage.jsx` | `/inspect` — Single-col upload dropzone, 4 viva presets, corridor/GPS inputs, receipt w/ case link |
+| `frontend/src/pages/LedgerPage.jsx` | `/ledger` — Search/Region/Class (`?class=` URL param)/Severity/Status filters, 6-col table w/ clickable road & ticket links |
+| `frontend/src/pages/RoadProfilePage.jsx` | `/roads/:roadId` — Road dossier: jurisdiction, contractor link, RHI, length, budget, DLP, engineers, complaints |
+| `frontend/src/pages/ContractorProfilePage.jsx` | `/contractors/:contractorSlug` — Aggregated contractor KPIs & clickable assigned stretches table |
+| `frontend/src/pages/CaseDetailPage.jsx` | `/cases/:ticketId` — Full case audit page: SLA status, routing, annotated photo + zoom modal, lifecycle |
+
+---
+
+## 4. Visual Design System & Theme Lock (STRICT)
+
+**Source:** `frontend/index.html` & `frontend/src/index.css` — Light-mode **Royal Civic Governance** aesthetic (`color-scheme: light`).
+
+| Token | Value | Usage |
+| :--- | :--- | :--- |
+| **Header / Brand Navy** | `#0F2342` (hover `#162D4F`, border `#1E3A5F`) | Sticky navbar, drawer/modal headers, primary buttons, headings |
+| **Royal Gold Accent** | `#B48A3E` (tint `#FDF8EE`, border `#B48A3E/30–40`) | Active nav underline, icons, SLA accents, dashed upload border, DLP card |
+| **Page Canvas** | `#FAF9F6` | Global body background, inset panels, table headers, input fills |
+| **Elevated Surface** | `#FFFFFF` | Cards, drawers, modals, popups, floating map filter bar |
+| **Hairline Border** | `#E2E8F0` (inputs `#CBD5E1`) | Card outlines, dividers, table rows |
+| **Text Hierarchy** | `#1E293B` (primary), `#64748B` (muted), `#94A3B8` (placeholder/sub-label) | Body copy, metadata, captions |
+| **Road Health / Map Colors** | `#107548` (≥70), `#C27803` (40–69), `#B91C1C` (<40) | Polyline strokes, health bars, critical marker (`#EA580C` High pin) |
+| **Severity Badges** | Critical: `bg-rose-50 text-rose-700 border-rose-200` · High: `orange-50/700/200` · Medium: `amber-50/700/200` · Low: `emerald-50/700/200` | Pills in `LedgerPage`, `OverviewPage`, `EvidenceModal` |
+| **Status Badges** | Open: `amber-50/800/200` · In Progress: `sky-50/800/200` · Resolved: `emerald-50/800/200` | Pills in `LedgerPage` |
+
+- **Typography:** Headings: `Playfair Display` (`.font-serif`) · Body: `Plus Jakarta Sans` (root default) · IDs/coords/budgets: `JetBrains Mono` (`.font-mono`) with `.tabular-nums`.
+- **Layout:** Top header `h-16` (`max-w-7xl`), pages `max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8` (`InspectPage`: `max-w-3xl`), rounded `rounded-xl` cards / `rounded-lg` inner panels, subtle `shadow-xs`/`shadow-sm`, animations `.animate-fade-in`, `.animate-scale-up`, `.royal-pulse`.
+
+> **Theme Lock:**
+> 1. Never introduce dark/black page backgrounds or neon palettes (despite the stale theme note in `README.md`).
+> 2. Keep strict **one primary `#0F2342` action button per page/drawer**; use clickable rows, underlined links, or subtle pills for secondary actions.
+> 3. Use `#FAF9F6` canvas, `#FFFFFF` cards, `1px solid #E2E8F0` borders, `Playfair Display` titles, and `JetBrains Mono` + `tabular-nums` for all numeric/ID fields.
+
+---
+
+## 5. Frontend Architecture & State Contract
+
+- **Routing (`App.jsx`):** `BrowserRouter` with `ScrollToTop` wrapped in `RoadWatchProvider`. Header (`Header.jsx`) brand logo links to `/`; navbar keeps **4 static `NavLink`s** (`Executive Overview` → `/overview`, `Tap-a-Road GIS Map` → `/map`, `AI Damage Inspector` → `/inspect`, `Accountability Ledger` → `/ledger`). Deep-link routes (`/roads/:roadId`, `/contractors/:contractorSlug`, `/cases/:ticketId`) show loading skeletons during fetches and a region-switch prompt if not found in `currentRegion`. Unknown paths redirect to `/`.
+
+| Component / Page | Route / Props | Key Responsibility |
+| :--- | :--- | :--- |
+| `Header.jsx` | shared | Logo (`/`), 4 desktop nav links (`hidden md:flex`: `/overview`, `/map`, `/inspect`, `/ledger`) |
+| `WorkspaceSidebar.jsx` | shared | Left rail (`lg+`) / mobile drawer: region badge, global quick search, live directory badges, audit coverage bar, demo role switcher |
+| `AuditAssistantDrawer.jsx` | `open, onClose` | Right slide-over `Ask RoadWatch` quick audit drawer with preset & free-text context-computed answers and deep links |
+| `AuditFlowchart.jsx` | none (reads context) | Interactive 5-stage pipeline flowchart (`Capture & EXIF` → `Repair Verification`) with live badges, `<Link>` nodes & detail bar |
+| `Breadcrumbs.jsx` | `items: { label, to? }[], className?` | Monospace clickable breadcrumb trail on all sub-pages (omitted on `/`) |
+| `MapView.jsx` | `region, roads, complaints, selectedRoad, onSelectRoad, onSelectComplaint, onPickCoordinates` | OSM tiles, `ALL/CRITICAL/NH/SH/MDR` filter pills, `flyTo` on region change, click marker |
+| `RoadDetailDrawer.jsx` | `road, onClose, onSelectComplaint` | Health index, DLP warranty, EE/AE contacts (contractor link), 3-level budget, defects, `View Full Road Profile →` |
+| `EvidenceModal.jsx` | `complaint, onClose, onStatusUpdated` | Annotated evidence image (`resolveEvidenceUrl`), 4-metric grid, routing record, lifecycle toggle |
+| `PortalHomePage.jsx` | `/` | Hero, region toggle, `Ask RoadWatch` pill, 4-stat KPI strip, `AuditFlowchart`, Fiscal & SLA flow, stacked category health, escalations/repeat-failure preview, methodology band |
+| `OverviewPage.jsx` | `/overview` | Breadcrumbs, region toggle (`MP`/`BLR`), 4 KPI cols, top 5 roads (profile/contractor/map links), top 4 SLA cases |
+| `MapPage.jsx` | `/map` | Thin breadcrumb strip + full-viewport `MapView` + conditional `RoadDetailDrawer` & `EvidenceModal` |
+| `InspectPage.jsx` | `/inspect` | Breadcrumbs, file dropzone, 4 canvas presets, road/GPS form, receipt w/ case link |
+| `LedgerPage.jsx` | `/ledger` | Breadcrumbs, search + Region/Severity/Status filters, 6-col table (road & ticket links, row click opens modal) |
+| `RoadProfilePage.jsx` | `/roads/:roadId` | Dedicated road page: jurisdiction, contractor link, RHI, length, budget red flags, DLP, engineers, linked complaints |
+| `ContractorProfilePage.jsx` | `/contractors/:contractorSlug` | Client-side aggregate of assigned stretches, avg RHI, sanctioned/spent, open defects, clickable road list |
+| `CaseDetailPage.jsx` | `/cases/:ticketId` | Dedicated case audit page: SLA status, routing/escalation, evidence photo w/ zoom modal, road/contractor links, lifecycle |
+
+- **`RoadWatchContext` (`useRoadWatch()`):**
+  - State: `currentRegion` (`'MP' | 'BLR'`, default `'MP'`), `roads` (`Road[]`), `complaints` (`Complaint[]`), `stats` (`Stats | null`), `loading` (`boolean`), `error` (`string | null`), `selectedRoad` (`Road | null`), `selectedComplaint` (`Complaint | null`), `prefilledRoadForInspect` (`Road | null`), `activeRole` (`'Public / Citizen' | 'Field Engineer' | 'Contractor' | 'Executive Auditor'`, default `'Executive Auditor'`), `assistantOpen` (`boolean`).
+  - Actions: `setCurrentRegion(newRegion)`, `setSelectedRoad`, `setSelectedComplaint`, `setPrefilledRoadForInspect`, `setActiveRole`, `setAssistantOpen`, `refreshData()`, `addNewComplaint(newComplaint)`, `updateComplaintStatus(complaintId, newStatus)`.
+  - `stats` shape: `{ region, total_roads, total_complaints, open_complaints, in_progress_complaints, resolved_complaints, critical_alerts, average_health_score, budget_summary: { sanctioned_lakhs, released_lakhs, spent_lakhs, unspent_lakhs, utilization_pct } }`.
+  - `road` shape: `{ id, region, osm_way_id, name, road_type, road_ref, length_km, bbmp_division, coordinates: [lat,lng][], last_repaired_date, contractor_name, executive_engineer, ee_contact, asst_exec_engineer, aee_contact, asst_engineer, ae_contact, completion_date, dlp_period, dlp_expiry_date, budget_sanctioned, budget_released, budget_spent, budget_unspent, road_health_score, open_complaints_count, total_complaints_count, complaints: [{id, tracking_id, damage_type, severity, status, created_at}] }`.
+  - `complaint` shape: `{ id, region, tracking_id, road_id, road_name, road_type, bbmp_division, damage_type, severity, confidence, latitude, longitude, routed_authority, escalation_path, sla_deadline, status, evidence_image_url, created_at }`.
+
+---
+
+## 6. Backend API & Data Schema
+
+| Method | Path | Query / Body Params | Response Shape | Purpose |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/api/health` | none | `{ status, service, timestamp, ai_engine, weights_path, supported_regions }` | Service & active weights health check |
+| `GET` | `/api/ml/status` | none | `{ status, model_architecture, weights_file, weights_exists, classes, target_defects, sla_matrix }` | Inspect loaded YOLOv8 model & classes |
+| `POST` | `/api/ml/analyze` | `multipart: file` | `{ status, total_detections, primary_damage?, subtype?, worst_severity?, confidence?, sla, sla_hours, route_to, detections[] }` | Raw ML inference via `backend.ml.analyzer` |
+| `GET` | `/api/stats` | `?region=MP\|BLR\|ALL` | `stats` object (see Section 5) | Aggregate KPIs & budget summary |
+| `GET` | `/api/roads` | `?region=...&limit=200` | `Road[]` (each includes lightweight `complaints[]`) | List roads w/ polylines & scores |
+| `GET` | `/api/roads/{road_id}` | path `road_id: int` | `Road` (with full `Complaint.to_dict()[]`) | Single road detail |
+| `GET` | `/api/complaints` | `?region=&severity=&status=&road_id=` | `Complaint[]` ordered by `created_at DESC` | Filtered complaint ledger |
+| `PATCH` | `/api/complaints/{complaint_id}/status` | `?status=Open\|In Progress\|Resolved` | Updated `Complaint` dict | Update complaint lifecycle stage |
+| `POST` | `/api/complaints/detect` | `Form: file, latitude=23.0775, longitude=76.8513, road_id?, region?` | `{ success, message, complaint, ai_detection, routing }` | Run YOLOv8, save evidence, route, persist complaint |
+
+- **DB Tables (`backend/models.py`, SQLite `roadwatch.db`):**
+  - `roads`: `id` PK, `region`, `osm_way_id`, `name`, `road_type` (`NH/SH/MDR`), `road_ref`, `length_km`, `bbmp_division`, `coordinates` (JSON `[[lat,lng],...]`), `last_repaired_date`, `contractor_name`, `executive_engineer`, `ee_contact`, `asst_exec_engineer`, `aee_contact`, `asst_engineer`, `ae_contact`, `completion_date`, `dlp_period`, `dlp_expiry_date`, `budget_sanctioned`, `budget_released`, `budget_spent`, `budget_unspent` (all in Lakhs INR), `road_health_score` (0–100).
+  - `complaints`: `id` PK, `region`, `tracking_id` (unique: `RW-2026-NNN` / `RW-BLR-NNN`), `road_id` FK→`roads.id`, `damage_type`, `severity`, `confidence`, `latitude`, `longitude`, `routed_authority`, `escalation_path`, `sla_deadline`, `status`, `evidence_image_url`, `created_at`.
+- **CSV Schema (`backend/data/bengaluru_roads_master.csv`, 26 cols):** `sl_no, road_id, osm_id, road_name, road_type, road_ref, length_km, bbmp_division, contractor_name, executive_engineer, ee_contact, asst_exec_engineer, aee_contact, asst_engineer, ae_contact, completion_date, dlp_period, dlp_expiry_date, budget_sanctioned, budget_released, budget_spent, budget_unspent, health_score, last_complaint_date, open_complaints, geometry` (WKT `LINESTRING (lng lat, ...)` inverted to `[lat, lng]` on ingest; budgets divided by `100000.0` to Lakhs).
+- **Seeding & Static Serving:** `startup_event` calls `seed_database()`, skipping only if **both** `MP` and `BLR` have ≥1 row in `roads`. Current DB holds `MP`: 5 roads / 7 complaints, `BLR`: 564 roads / 5 complaints. Static files mounted at `/static` → `backend/static/`; annotated JPEGs served at `/static/evidence/<filename>`.
+
+---
+
+## 7. AI / ML Detection Pipeline
+- **Weight priority** (both `ai_detector.py` & `ml/analyzer.py`): `backend/ml/weights/best.pt` → `models/roadwatch_yolov8.pt` → `backend/ml/weights/last.pt` → `yolov8n.pt`.
+- **Trained `best.pt` classes:** `{0: 'longitudinal_crack', 1: 'transverse_crack', 2: 'alligator_crack', 3: 'pothole', 4: 'road_marking_blur'}`.
+- **`backend/ai_detector.py` (used by `/api/complaints/detect`):** `conf=0.20`. Maps any `*crack*`→`Crack`, `*pothole*`→`Pothole`, `*cave*/*sinkhole*`→`Road Cave-in`, `*water*/*flood*`→`Waterlogging`, `*sign*/*mark*/*blur*`→`Missing Signage`. Falls back to deterministic `heuristic_damage_detect()` (filename-hint boxes) if YOLO errors or detects nothing. Computes severity (`Critical` 48h, `High` 168h, `Medium` 360h, `Low` 720h) via bbox area %, subtype, and confidence; draws RGB boxes + dark slate telemetry HUD via PIL; saves `backend/static/evidence/rw_evidence_<hex10>.jpg` (JPEG quality 90).
+- **`backend/ml/analyzer.py` (used by `/api/ml/analyze`):** `conf_threshold=0.25`. Ignores `road_marking_blur`. Uses additive base score (`pothole: 3, alligator_crack: 2, transverse/longitudinal_crack: 1`, `+1` if `box_area_ratio > 0.15`, `+1` if `confidence > 0.80`, capped at 4). Returns JSON only; no image saved.
+- **`backend/run_dashcam_demo.py`:** Samples every `--skip` frames (default `2`), runs `get_yolo_model()` at `conf=0.22`, falls back to OpenCV grayscale ROI min/max heuristic for synthetic frames, writes HUD-annotated MP4 to `backend/static/evidence/dashcam_annotated.mp4`, and saves every 8th anomaly keyframe to `backend/static/evidence/dashcam_anomalies/`.
+
+---
+
+## 8. Known Quirks, Constraints & Technical Debt (Read-Only Notes)
+- **Duplicate weights:** `backend/ml/weights/best.pt` and `models/roadwatch_yolov8.pt` are byte-identical (6,249,507 B, MD5 `ec196ee8bbe6`).
+- **Class mismatch:** `Road Cave-in` and `Waterlogging` are not in trained `best.pt`; they only appear in seeded data or heuristic filename fallbacks.
+- **CSV & pagination mismatch:** CSV has 952 data rows (564 valid `LINESTRING`s). `RoadWatchContext` fetches `/api/roads?region=...&limit=400`, so BLR map/list shows 400 of 564 roads while `/api/stats` and hardcoded copy in `OverviewPage.jsx` report `564`.
+- **Two divergent severity engines:** `ai_detector.py` (conf `0.20`, keeps `road_marking_blur` as `Missing Signage`) vs. `ml/analyzer.py` (conf `0.25`, ignores `road_marking_blur`, different SLA formula).
+- **Optimistic vs. backend penalty mismatch:** `addNewComplaint()` in context subtracts `15 / 10 / 5` from `road_health_score`; `main.py` subtracts `12.0 / 7.0 / 3.0` (reconciled on background refetch).
+- **Region switching:** `Header.jsx` lacks a region toggle (available on `PortalHomePage.jsx` and `OverviewPage.jsx`; deep-link not-found states offer a region-switch button). `LedgerPage.jsx`'s region dropdown filters already-fetched `complaints` (which are scoped to `currentRegion`).
+- **EvidenceModal status updates:** Calls `axios.patch` directly + `onStatusUpdated()` rather than context's optimistic `updateComplaintStatus()`.
+- **Local/dev-only security & hygiene:** `allow_origins=["*"]` with `allow_credentials=True`, no auth, no automated test suite, deprecated `datetime.utcnow` (`models.py`) and `@app.on_event("startup")` (`main.py`), stale dark-theme text at bottom of `README.md`.
+
+---
+
+## 9. Rules for AI Agents Using This Document
+- Always preserve the **Theme Lock** (Section 4) unless explicitly instructed otherwise.
+- Match exact field names from the **State Contract** (Section 5) and **API Schema** (Section 6).
+- Keep changes scoped strictly to the requested layer (frontend-only vs. backend vs. full-stack).
+- Verify builds (`cd frontend && npm run build` and/or Python syntax checks) before finishing.
+- Update `PROJECT_OVERVIEW.md` whenever routes, endpoints, models, schemas, weights, or major features change.
+
+---
+
+## 10. Auto-Update Protocol & Change Log (Mandatory)
+- **When to update:** Update `PROJECT_OVERVIEW.md` at the end of ANY task that adds/removes/renames files, changes routes or navigation, modifies `RoadWatchContext` state/props, adds/edits backend API endpoints or DB/CSV schemas, changes ML weights/classes, or updates dependencies.
+- **How to update:** Edit only the affected sections in place (do not bloat or delete untouched sections), update the `Last Updated` timestamp at the top, and append a 1-line entry to the `## Recent Changes` table below capped at the latest 15 entries.
+- **Skip update only if:** The task is strictly a minor styling tweak, typo fix, or bug fix that changes zero files, routes, state contracts, or APIs.
+
+## Recent Changes
+
+| Date | Scope | Summary of Change |
+| :--- | :--- | :--- |
+| 2026-12-30 | Frontend / Docs | Replaced duplicate `PortalHomePage` workspace cards with `AuditFlowchart`, Fiscal & SLA flow diagram, stacked road-class health bars, escalations/repeat-failure preview, methodology band, and fixed KPI 4 `Cr` wrap. |
+| 2026-12-30 | Frontend / Docs | Added `WorkspaceSidebar` left rail & mobile drawer, `AuditAssistantDrawer` (`Ask RoadWatch`), `OverviewPage` 8/4 bento analytics & print brief, `LedgerPage` `?class=` filter, Indian `formatLakhs`/duration helpers, `activeRole`/`assistantOpen` context state, and responsive mobile `Header` fix. |
+| 2026-12-29 | Frontend / Docs | Added `PortalHomePage` (`/`), `Breadcrumbs`, `navigation.js`, deep-link pages (`/roads/:roadId`, `/contractors/:contractorSlug`, `/cases/:ticketId`), `ScrollToTop`, clickable links, and baseline `PROJECT_OVERVIEW.md` + `AGENTS.md`. |

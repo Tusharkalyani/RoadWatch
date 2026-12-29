@@ -11,10 +11,12 @@ export function RoadWatchProvider({ children }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  // Inspector & Modal state
+  // Inspector, Modal & Workspace UI state
   const [selectedRoad, setSelectedRoad] = useState(null);
   const [selectedComplaint, setSelectedComplaint] = useState(null);
   const [prefilledRoadForInspect, setPrefilledRoadForInspect] = useState(null);
+  const [activeRole, setActiveRole] = useState('Executive Auditor');
+  const [assistantOpen, setAssistantOpen] = useState(false);
 
   const fetchData = useCallback(async (region = currentRegion) => {
     try {
@@ -171,6 +173,10 @@ export function RoadWatchProvider({ children }) {
         setSelectedComplaint,
         prefilledRoadForInspect,
         setPrefilledRoadForInspect,
+        activeRole,
+        setActiveRole,
+        assistantOpen,
+        setAssistantOpen,
       }}
     >
       {children}

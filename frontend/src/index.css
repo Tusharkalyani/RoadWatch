@@ -114,3 +114,59 @@
 .animate-scale-up {
   animation: scaleUp 0.25s ease-out forwards;
 }
+
+/* Modal & slide-over scroll containment (progressive enhancement) */
+dialog:modal,
+.drawer-scroll {
+  overscroll-behavior: contain;
+}
+
+/* Clean One-Page Civic Audit Brief Print Styles */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  body {
+    background: #FFFFFF !important;
+    color: #0F2342 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  header,
+  aside,
+  nav[aria-label="Breadcrumb"],
+  .no-print,
+  .print-hide {
+    display: none !important;
+  }
+
+  main {
+    width: 100% !important;
+    max-width: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .print-brief-shell {
+    max-width: none !important;
+    padding: 0 !important;
+  }
+
+  .print-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    box-shadow: none !important;
+    border-color: #CBD5E1 !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+}
+
+.print-only {
+  display: none;
+}

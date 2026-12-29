@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { MapContainer, TileLayer, Polyline, Marker, Popup, Tooltip, useMap, useMapEvents } from 'react-leaflet';
+import { MapContainer, TileLayer, Polyline, Marker, Popup, Tooltip, ZoomControl, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
 
 // Fix default Leaflet icon paths
@@ -115,8 +115,10 @@ export default function MapView({
         center={initialCenter}
         zoom={initialZoom}
         scrollWheelZoom={true}
+        zoomControl={false}
         className="w-full h-full"
       >
+        <ZoomControl position="bottomleft" />
         {/* Free OpenStreetMap (OSM) Tile Layer (No API Key Required) */}
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'

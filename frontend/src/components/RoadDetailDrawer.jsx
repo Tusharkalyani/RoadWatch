@@ -1,7 +1,8 @@
 import React from 'react';
-import { X, Shield, AlertTriangle, CheckCircle, DollarSign, Calendar, HardHat, PlusCircle, Phone, UserCheck, ShieldCheck } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { X, Shield, AlertTriangle, CheckCircle, DollarSign, Calendar, HardHat, PlusCircle, Phone, UserCheck, ShieldCheck, ArrowRight } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useRoadWatch } from '../context/RoadWatchContext';
+import { casePath, contractorPath, roadPath } from '../utils/navigation';
 
 export default function RoadDetailDrawer({ road, onClose, onSelectComplaint }) {
   const navigate = useNavigate();
@@ -48,9 +49,9 @@ export default function RoadDetailDrawer({ road, onClose, onSelectComplaint }) {
   };
 
   return (
-    <aside className="fixed inset-y-0 right-0 z-40 w-full sm:w-[480px] bg-white border-l border-[#E2E8F0] shadow-2xl flex flex-col transform transition-transform duration-300 ease-in-out">
-      {/* Imperial Navy Header */}
-      <div className="p-6 bg-[#0F2342] text-white flex items-start justify-between border-b border-[#1E3A5F]">
+    <aside className="absolute inset-y-0 right-0 z-30 w-full sm:w-[480px] max-w-full bg-white border-l border-[#E2E8F0] shadow-[-10px_0_30px_-8px_rgba(15,35,66,0.18)] flex flex-col transform transition-transform duration-300 ease-in-out">
+      {/* Imperial Navy Header (merges seamlessly with top navbar) */}
+      <div className="px-6 pt-5 pb-6 bg-[#0F2342] text-white flex items-start justify-between border-b border-[#1E3A5F] shrink-0">
         <div>
           <div className="flex items-center gap-2 mb-1.5">
             <span className="text-[10px] font-sans font-bold uppercase tracking-widest px-2 py-0.5 rounded bg-[#B48A3E]/20 text-[#B48A3E] border border-[#B48A3E]/30 font-mono">
@@ -83,7 +84,7 @@ export default function RoadDetailDrawer({ road, onClose, onSelectComplaint }) {
       </div>
 
       {/* Drawer Scrollable Body */}
-      <div className="flex-1 overflow-y-auto p-6 space-y-6 bg-[#FAF9F6]">
+      <div className="flex-1 min-h-0 overflow-y-auto drawer-scroll p-6 space-y-6 bg-[#FAF9F6]">
         {/* Health Index Card */}
         <div className="bg-white p-5 rounded-lg border border-[#E2E8F0] shadow-sm">
           <div className="flex items-center justify-between mb-2">
@@ -143,9 +144,13 @@ export default function RoadDetailDrawer({ road, onClose, onSelectComplaint }) {
             <span className="text-xs font-bold uppercase tracking-wider text-[#64748B] block mb-1">
               Infrastructure Contractor
             </span>
-            <span className="text-sm font-serif font-bold text-[#0F2342] block">
+            <Link
+              to={contractorPath(road.contractor_name)}
+              onClick={() => onClose && onClose()}
+              className="text-sm font-serif font-bold text-[#0F2342] hover:text-[#B48A3E] hover:underline transition-colors inline-block"
+            >
               {road.contractor_name}
-            </span>
+            </Link>
           </div>
 
           {(road.executive_engineer || road.asst_engineer) && (
@@ -292,7 +297,16 @@ export default function RoadDetailDrawer({ road, onClose, onSelectComplaint }) {
                       <span className={`w-2 h-2 rounded-full ${
                         c.severity === 'Critical' ? 'bg-[#B91C1C]' : c.severity === 'High' ? 'bg-[#EA580C]' : 'bg-[#C27803]'
                       }`} />
-                      <span className="font-mono text-[#0F2342] font-bold group-hover:text-[#B48A3E] transition-colors">{c.tracking_id}</span>
+                      <Link
+                        to={casePath(c.tracking_id)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (onClose) onClose();
+                        }}
+                        className="font-mono text-[#0F2342] font-bold hover:text-[#B48A3E] hover:underline transition-colors"
+                      >
+                        {c.tracking_id}
+                      </Link>
                       <span className="text-[#64748B]">• {c.damage_type}</span>
                     </div>
                     <span className={`text-[10px] px-2 py-0.5 rounded font-medium border ${
@@ -308,8 +322,16 @@ export default function RoadDetailDrawer({ road, onClose, onSelectComplaint }) {
         </div>
       </div>
 
-      {/* Exactly One Primary Action Button (Strict Minimal Button Rule) */}
-      <div className="p-4 bg-white border-t border-[#E2E8F0]">
+      {/* Footer: Profile Deep-Link + Single Primary Action Button */}
+      <div className="p-4 bg-white border-t border-[#E2E8F0] space-y-2 shrink-0">
+        <Link
+          to={roadPath(road.id)}
+          onClick={() => onClose && onClose()}
+          className="w-full flex items-center justify-center gap-2 py-2 px-4 rounded text-xs font-semibold text-[#0F2342] bg-[#FAF9F6] hover:bg-slate-100 border border-[#CBD5E1] transition-colors"
+        >
+          <span>View Full Road Profile</span>
+          <ArrowRight className="w-3.5 h-3.5 text-[#B48A3E]" />
+        </Link>
         <button
           onClick={handleLaunchInspector}
           className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded text-xs font-bold uppercase tracking-wider bg-[#0F2342] hover:bg-[#162D4F] text-white transition-colors shadow-sm"

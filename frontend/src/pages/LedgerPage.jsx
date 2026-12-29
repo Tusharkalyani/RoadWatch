@@ -1,15 +1,39 @@
-import React, { useState } from 'react';
-import { Search, RefreshCw, Clock, ChevronRight } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Search, RefreshCw, Clock, ChevronRight, X } from 'lucide-react';
 import { useRoadWatch } from '../context/RoadWatchContext';
 import EvidenceModal from '../components/EvidenceModal';
+import Breadcrumbs from '../components/Breadcrumbs';
+import { casePath, getSlaInfo, roadPath } from '../utils/navigation';
 
 export default function LedgerPage() {
   const { complaints, loading, refreshData, selectedComplaint, setSelectedComplaint } = useRoadWatch();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [regionFilter, setRegionFilter] = useState('All');
+  const [classFilter, setClassFilter] = useState(() => searchParams.get('class') || 'All');
   const [severityFilter, setSeverityFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Sync URL ?class= query param changes (e.g. clicking a category row or sidebar link)
+  useEffect(() => {
+    const paramClass = searchParams.get('class');
+    if (paramClass) {
+      setClassFilter(paramClass.toUpperCase());
+    }
+  }, [searchParams]);
+
+  const handleClassChange = (val) => {
+    setClassFilter(val);
+    const next = new URLSearchParams(searchParams);
+    if (val === 'All') {
+      next.delete('class');
+    } else {
+      next.set('class', val);
+    }
+    setSearchParams(next, { replace: true });
+  };
 
   const severityBadges = {
     Critical: 'bg-rose-50 text-rose-700 border-rose-200',
@@ -26,6 +50,7 @@ export default function LedgerPage() {
 
   const filteredComplaints = complaints.filter((c) => {
     if (regionFilter !== 'All' && c.region !== regionFilter) return false;
+    if (classFilter !== 'All' && (c.road_type || '').toUpperCase() !== classFilter.toUpperCase()) return false;
     if (severityFilter !== 'All' && c.severity !== severityFilter) return false;
     if (statusFilter !== 'All' && c.status !== statusFilter) return false;
     if (searchQuery.trim()) {
@@ -41,22 +66,22 @@ export default function LedgerPage() {
 
   // Calculate SLA countdown or overdue label
   const getSlaLabel = (deadlineStr) => {
-    if (!deadlineStr) return { text: 'N/A', overdue: false };
-    const deadline = new Date(deadlineStr);
-    const now = new Date();
-    const diffHours = Math.round((deadline - now) / (1000 * 60 * 60));
-    if (diffHours < 0) {
-      return { text: `${Math.abs(diffHours)}h overdue`, overdue: true };
-    }
-    if (diffHours < 48) {
-      return { text: `${diffHours}h left`, overdue: false };
-    }
-    const days = Math.round(diffHours / 24);
-    return { text: `${days}d left`, overdue: false };
+    const info = getSlaInfo(deadlineStr);
+    if (!deadlineStr || info.rawHours === null) return { text: 'N/A', overdue: false };
+    return {
+      text: info.overdue ? `${info.shortDuration} overdue` : `${info.shortDuration} left`,
+      overdue: info.overdue,
+    };
   };
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 animate-fade-in">
+      <Breadcrumbs
+        items={[
+          { label: 'Portal', to: '/' },
+          { label: 'Accountability Ledger' },
+        ]}
+      />
       {/* Formal Civic Header with Exactly One Action Button */}
       <div className="flex flex-col sm:flex-row items-start sm:items-end justify-between gap-4 pb-6 border-b border-[#E2E8F0]">
         <div>
@@ -114,6 +139,21 @@ export default function LedgerPage() {
           </select>
         </div>
 
+        {/* Road Class Filter */}
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-[#64748B] font-semibold">Class:</span>
+          <select
+            value={classFilter}
+            onChange={(e) => handleClassChange(e.target.value)}
+            className="bg-[#FAF9F6] border border-[#CBD5E1] rounded-lg px-3 py-1.5 text-xs text-[#0F2342] focus:outline-none focus:border-[#0F2342]"
+          >
+            <option value="All">All Classes</option>
+            <option value="NH">NH (National)</option>
+            <option value="SH">SH (State)</option>
+            <option value="MDR">MDR / Arterial</option>
+          </select>
+        </div>
+
         {/* Severity Filter */}
         <div className="flex items-center gap-2">
           <span className="text-xs text-[#64748B] font-semibold">Severity:</span>
@@ -147,8 +187,20 @@ export default function LedgerPage() {
       </div>
 
       {/* Audit Record Summary Strip */}
-      <div className="flex items-center justify-between text-xs text-[#64748B] px-1 font-mono">
-        <span>Showing {filteredComplaints.length} of {complaints.length} statutory filings</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#64748B] px-1 font-mono">
+        <div className="flex flex-wrap items-center gap-2">
+          <span>Showing {filteredComplaints.length} of {complaints.length} statutory filings</span>
+          {classFilter !== 'All' && (
+            <button
+              type="button"
+              onClick={() => handleClassChange('All')}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#FDF8EE] text-[#B48A3E] border border-[#B48A3E]/40 text-[10px] font-bold uppercase hover:bg-[#0F2342] hover:text-white hover:border-[#0F2342] transition-colors"
+            >
+              <span>Class: {classFilter}</span>
+              <X className="w-3 h-3" />
+            </button>
+          )}
+        </div>
         <span className="hidden sm:inline">Tap any record to inspect machine-vision evidence & escalation path</span>
       </div>
 
@@ -213,9 +265,13 @@ export default function LedgerPage() {
                     >
                       {/* Column 1: Tracking ID */}
                       <td className="py-4 px-5 align-top">
-                        <div className="font-mono font-bold text-xs text-[#0F2342] group-hover:text-[#B48A3E] transition-colors tabular-nums">
+                        <Link
+                          to={casePath(c.tracking_id)}
+                          onClick={(e) => e.stopPropagation()}
+                          className="font-mono font-bold text-xs text-[#0F2342] hover:text-[#B48A3E] hover:underline transition-colors tabular-nums inline-block"
+                        >
                           {c.tracking_id}
-                        </div>
+                        </Link>
                         <div className="text-[10px] text-[#64748B] font-mono mt-0.5 tabular-nums">
                           {c.created_at ? new Date(c.created_at).toLocaleDateString() : 'Active Record'}
                         </div>
@@ -223,9 +279,20 @@ export default function LedgerPage() {
 
                       {/* Column 2: Road & Jurisdiction */}
                       <td className="py-4 px-5 align-top max-w-[220px]">
-                        <div className="font-semibold text-xs text-[#0F2342] truncate" title={c.road_name}>
-                          {c.road_name || 'Corridor Link'}
-                        </div>
+                        {c.road_id ? (
+                          <Link
+                            to={roadPath(c.road_id)}
+                            onClick={(e) => e.stopPropagation()}
+                            className="font-semibold text-xs text-[#0F2342] hover:text-[#B48A3E] hover:underline truncate block transition-colors"
+                            title={c.road_name}
+                          >
+                            {c.road_name || 'Corridor Link'}
+                          </Link>
+                        ) : (
+                          <div className="font-semibold text-xs text-[#0F2342] truncate" title={c.road_name}>
+                            {c.road_name || 'Corridor Link'}
+                          </div>
+                        )}
                         <div className="flex items-center gap-1.5 mt-1">
                           <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-slate-100 text-[#0F2342] border border-[#CBD5E1] font-semibold">
                             {c.road_type || 'MDR'}

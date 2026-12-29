@@ -4,6 +4,8 @@ import { Link } from 'react-router-dom';
 import axios from 'axios';
 import { useRoadWatch } from '../context/RoadWatchContext';
 import { resolveEvidenceUrl, FALLBACK_EVIDENCE_FRAME } from '../utils/imageFallback';
+import Breadcrumbs from '../components/Breadcrumbs';
+import { casePath } from '../utils/navigation';
 
 // Quick 1-click sample defect chips for viva testing
 const PRESETS = [
@@ -184,6 +186,12 @@ export default function InspectPage() {
 
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 space-y-10 animate-fade-in">
+      <Breadcrumbs
+        items={[
+          { label: 'Portal', to: '/' },
+          { label: 'AI Damage Inspector' },
+        ]}
+      />
       {/* Editorial Header */}
       <div className="text-center space-y-2 pb-6 border-b border-[#E2E8F0]">
         <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#0F2342] text-white text-[10px] font-mono font-bold tracking-widest uppercase">
@@ -377,7 +385,12 @@ export default function InspectPage() {
               <div className="border border-[#E2E8F0] rounded-lg overflow-hidden divide-y divide-[#E2E8F0] text-xs">
                 <div className="flex justify-between p-2.5 bg-[#FAF9F6]">
                   <span className="text-[#64748B] font-medium">Tracking ID</span>
-                  <span className="font-mono font-bold text-[#0F2342]">{result.complaint.tracking_id}</span>
+                  <Link
+                    to={casePath(result.complaint.tracking_id)}
+                    className="font-mono font-bold text-[#0F2342] hover:text-[#B48A3E] hover:underline transition-colors"
+                  >
+                    {result.complaint.tracking_id}
+                  </Link>
                 </div>
 
                 <div className="flex justify-between p-2.5 bg-white">
