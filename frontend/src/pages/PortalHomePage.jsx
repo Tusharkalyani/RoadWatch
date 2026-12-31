@@ -7,13 +7,17 @@ import {
   CheckCircle2,
   Clock,
   Cpu,
+  Navigation,
+  Radar,
   Scale,
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
 import { useRoadWatch } from '../context/RoadWatchContext';
 import AuditFlowchart from '../components/AuditFlowchart';
+import InfoTip from '../components/InfoTip';
 import {
+  CIVIC_TOOLTIPS,
   casePath,
   contractorPath,
   formatLakhs,
@@ -70,13 +74,34 @@ export default function PortalHomePage() {
   const avgHealth = Number(stats?.average_health_score) || 0;
   const healthTone = getHealthTone(avgHealth);
 
-  // Exact financial math from displayed totals
+  // Exact financial math from displayed totals (DB-backed with safe fallback)
   const sanctionedLakhs = Number(stats?.budget_summary?.sanctioned_lakhs) || 0;
   const releasedLakhs = Number(stats?.budget_summary?.released_lakhs) || 0;
   const spentLakhs = Number(stats?.budget_summary?.spent_lakhs) || 0;
-  const unutilizedLakhs = Math.max(0, sanctionedLakhs - spentLakhs);
-  const utilizationPct = getBudgetUtilizationPct(spentLakhs, sanctionedLakhs);
+  const unutilizedLakhs =
+    stats?.budget_summary?.unutilized_lakhs ?? Math.max(0, sanctionedLakhs - spentLakhs);
+  const utilizationPct = stats?.utilization_pct ?? getBudgetUtilizationPct(spentLakhs, sanctionedLakhs);
   const unutilizedPct = sanctionedLakhs > 0 ? Number((100 - utilizationPct).toFixed(1)) : 0;
+
+  // Live DB-backed operational KPI breakdowns (zero fabricated trends)
+  const totalMapped = stats?.total_stretches ?? stats?.total_roads ?? roads.length;
+  const nhCount =
+    stats?.nh_stretches_count ?? roads.filter((r) => (r.road_type || '').toUpperCase() === 'NH').length;
+  const shCount =
+    stats?.sh_stretches_count ?? roads.filter((r) => (r.road_type || '').toUpperCase() === 'SH').length;
+  const muniCount =
+    stats?.municipal_stretches_count ?? Math.max(0, roads.length - nhCount - shCount);
+  const totalKmAudited =
+    stats?.total_km_audited ??
+    Number(roads.reduce((acc, r) => acc + (Number(r.length_km) || 0), 0).toFixed(1));
+  const healthyCount =
+    stats?.healthy_stretches_count ??
+    roads.filter((r) => (Number(r.road_health_score) || 0) >= 50).length;
+  const criticalCount =
+    stats?.critical_stretches_count ??
+    roads.filter((r) => (Number(r.road_health_score) || 0) < 50).length;
+  const coveragePct = totalMapped > 0 ? Math.round((healthyCount / totalMapped) * 100) : 0;
+  const recent24hCount = Number(stats?.recent_24h_complaints_count) || 0;
 
   // SLA Flow Breakdown
   const slaFlow = useMemo(() => {
@@ -167,7 +192,7 @@ export default function PortalHomePage() {
   }, [roads]);
 
   return (
-    <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-12 space-y-10 animate-fade-in">
+    <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-9 sm:py-10 space-y-9">
       {/* Editorial Hero Section */}
       <section className="flex flex-col xl:flex-row xl:items-end justify-between gap-7 pb-8 border-b border-[#E2E8F0]">
         <div className="max-w-2xl space-y-4">
@@ -189,17 +214,17 @@ export default function PortalHomePage() {
             </h1>
             <p className="text-sm sm:text-base text-[#64748B] leading-relaxed max-w-xl">
               RoadWatch unites automated YOLOv8 surface-defect detection, jurisdictional routing,
-              and 3-level fiscal transparency into a single verifiable public record.
+              and a City → Corridor → Contractor Budget Trail in a single verifiable public record.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <Link
               to="/overview"
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-[#0F2342] hover:bg-[#162D4F] text-white text-xs font-bold uppercase tracking-wider transition-colors shadow-sm"
+              className="group inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-[#0F2342] hover:bg-[#162D4F] text-white text-xs font-bold uppercase tracking-wider transition-colors shadow-sm"
             >
               <span>Open Executive Overview</span>
-              <ArrowRight className="w-4 h-4 text-[#B48A3E]" />
+              <ArrowRight className="w-4 h-4 text-[#B48A3E] rw-nudge" />
             </Link>
             <Link
               to="/inspect"
@@ -211,7 +236,7 @@ export default function PortalHomePage() {
           </div>
         </div>
 
-        {/* Region Switcher + Ask RoadWatch Pill */}
+        {/* Region Switcher + Audit Q&A Pill */}
         <div className="space-y-2 shrink-0 flex flex-col xl:items-end">
           <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-[#64748B] block">
             Active Audit Jurisdiction
@@ -244,10 +269,11 @@ export default function PortalHomePage() {
             <button
               type="button"
               onClick={() => setAssistantOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white hover:bg-[#FDF8EE] text-[#0F2342] border border-[#0F2342]/25 hover:border-[#B48A3E] text-xs font-semibold shadow-2xs transition-colors whitespace-nowrap"
+              title="Query live roads, SLAs & contractors"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white hover:bg-[#FDF8EE] text-[#0F2342] border border-[#0F2342]/25 hover:border-[#B48A3E] text-xs font-semibold shadow-2xs transition-colors whitespace-nowrap cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5 text-[#B48A3E]" />
-              <span>Ask RoadWatch</span>
+              <span>Audit Q&amp;A</span>
             </button>
           </div>
         </div>
@@ -267,42 +293,71 @@ export default function PortalHomePage() {
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#E2E8F0]">
-            <div className="p-5 sm:p-6 space-y-1.5">
+            <div className="p-5 sm:p-6 space-y-1.5 min-w-0">
               <span className="text-xs font-bold uppercase tracking-wider text-[#64748B] block">
                 Total Mapped Stretches
               </span>
-              <div className="text-3xl leading-tight font-serif font-bold text-[#0F2342] tabular-nums">
-                {(stats?.total_roads ?? roads.length).toLocaleString('en-IN')}
+              <div className="flex items-baseline gap-2 flex-wrap">
+                <span className="text-3xl leading-tight font-serif font-bold text-[#0F2342] tabular-nums">
+                  {totalMapped.toLocaleString('en-IN')}
+                </span>
+                {totalKmAudited > 0 && (
+                  <span className="text-[11px] font-mono text-[#64748B] tabular-nums whitespace-nowrap">
+                    {totalKmAudited.toLocaleString('en-IN')} km
+                  </span>
+                )}
               </div>
-              <span className="text-xs text-[#64748B] block">
-                {currentRegion === 'BLR' ? 'Arterial corridors in registry' : 'NH-46, SH-18, MDR & campus links'}
+              <span className="text-xs text-[#64748B] font-mono block tabular-nums">
+                {nhCount} NH · {shCount} SH · {muniCount} Municipal
               </span>
             </div>
 
-            <div className="p-5 sm:p-6 space-y-1.5">
-              <span className="text-xs font-bold uppercase tracking-wider text-[#64748B] block">
-                Average Road Health
+            <div className="p-5 sm:p-6 space-y-1.5 min-w-0">
+              <span className="text-xs font-bold uppercase tracking-wider text-[#64748B] inline-flex items-center gap-1.5">
+                <span>Average Road Health (RHI)</span>
+                <InfoTip
+                  label={CIVIC_TOOLTIPS.RHI.label}
+                  explanation={CIVIC_TOOLTIPS.RHI.explanation}
+                />
               </span>
               <div className="flex items-baseline gap-1.5">
                 <span className="text-3xl leading-tight font-serif font-bold text-[#0F2342] tabular-nums">
                   {avgHealth}
                 </span>
                 <span className="text-xs font-semibold text-[#64748B] whitespace-nowrap">/ 100</span>
+                <span className={`ml-auto text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border ${healthTone.badge}`}>
+                  {healthTone.shortLabel}
+                </span>
               </div>
-              <span className={`text-xs font-semibold block ${healthTone.text}`}>
-                {healthTone.shortLabel} standard rating
+              <span className="text-xs text-[#64748B] font-mono block tabular-nums">
+                <strong className="text-[#107548]">{healthyCount}</strong> healthy (≥50) ·{' '}
+                <strong className="text-[#B91C1C]">{criticalCount}</strong> critical (&lt;50)
               </span>
             </div>
 
-            <div className="p-5 sm:p-6 space-y-1.5">
-              <span className="text-xs font-bold uppercase tracking-wider text-[#64748B] block">
-                Active SLA Complaints
+            <div className="p-5 sm:p-6 space-y-1.5 min-w-0">
+              <span className="text-xs font-bold uppercase tracking-wider text-[#64748B] inline-flex items-center gap-1.5">
+                <span>Active SLA Complaints</span>
+                <InfoTip
+                  label={CIVIC_TOOLTIPS.SLA.label}
+                  explanation={CIVIC_TOOLTIPS.SLA.explanation}
+                />
               </span>
-              <div className="text-3xl leading-tight font-serif font-bold text-[#B91C1C] tabular-nums">
-                {stats?.active_sla_complaints ?? stats?.open_complaints ?? 0}
+              <div className="flex items-baseline gap-2 flex-wrap">
+                <span className="text-3xl leading-tight font-serif font-bold text-[#B91C1C] tabular-nums">
+                  {stats?.active_sla_complaints ?? stats?.open_complaints ?? 0}
+                </span>
+                {recent24hCount > 0 && (
+                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 tabular-nums whitespace-nowrap">
+                    +{recent24hCount} today
+                  </span>
+                )}
               </div>
-              <span className="text-xs text-[#64748B] block">
-                {stats?.critical_sla_count ?? stats?.critical_alerts ?? 0} Critical (48h statutory deadline)
+              <span className="text-xs text-[#64748B] font-mono block tabular-nums">
+                <strong className={slaFlow.overdue > 0 ? 'text-[#B91C1C]' : 'text-[#0F2342]'}>
+                  {slaFlow.overdue}
+                </strong>{' '}
+                overdue · <strong className="text-[#107548]">{slaFlow.resolved}</strong> resolved
               </span>
             </div>
 
@@ -311,23 +366,120 @@ export default function PortalHomePage() {
                 Sanctioned vs. Spent
               </span>
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 pt-0.5">
-                <span className="text-[22px] 2xl:text-2xl leading-tight font-serif font-bold text-[#0F2342] tabular-nums whitespace-nowrap">
+                <span className="text-[21px] 2xl:text-2xl leading-tight font-serif font-bold text-[#0F2342] tabular-nums whitespace-nowrap">
                   {formatLakhs(spentLakhs)}
                 </span>
                 <span className="text-xs font-mono text-[#64748B] tabular-nums whitespace-nowrap">
                   / {formatLakhs(sanctionedLakhs)}
                 </span>
               </div>
-              <span className="text-xs text-[#B48A3E] font-semibold font-mono block tabular-nums">
-                {utilizationPct}% appropriation utilized
+              <span className="text-xs text-[#B48A3E] font-semibold font-mono block tabular-nums whitespace-nowrap">
+                {utilizationPct}% utilized · {formatLakhs(unutilizedLakhs)} unspent
               </span>
             </div>
           </div>
         )}
       </section>
 
+      {/* Relocated Audit Coverage Card (formerly inside left sidebar) */}
+      <section
+        aria-label="Audit Coverage"
+        className="bg-white rounded-xl border border-[#E2E8F0] shadow-xs px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
+      >
+        <div className="space-y-1 min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-[#B48A3E]">
+              Audit Coverage
+            </span>
+            <InfoTip
+              label={CIVIC_TOOLTIPS.RHI.label}
+              explanation={CIVIC_TOOLTIPS.RHI.explanation}
+              align="left"
+            />
+            <span className="text-[10px] font-mono text-[#64748B] bg-[#FAF9F6] border border-[#E2E8F0] px-2 py-0.5 rounded">
+              FY 2025–2026
+            </span>
+          </div>
+          <p className="text-xs text-[#64748B] leading-relaxed">
+            <strong className="font-mono text-[#0F2342] tabular-nums">
+              {healthyCount} of {totalMapped}
+            </strong>{' '}
+            monitored stretches meet the baseline Road Health Index threshold (RHI ≥ 50 out of 100);{' '}
+            <strong className="font-mono text-[#B91C1C] tabular-nums">{criticalCount}</strong> require urgent audit attention.
+          </p>
+        </div>
+
+        <div className="w-full md:w-72 shrink-0 space-y-1.5">
+          <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
+            <span className="text-[#64748B]">Baseline Health Pass Rate</span>
+            <span className="font-bold text-[#0F2342]">{coveragePct}%</span>
+          </div>
+          <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden border border-[#E2E8F0]">
+            <div
+              className={`h-full rounded-full transition-all duration-500 ease-out ${
+                coveragePct >= 75
+                  ? 'bg-[#107548]'
+                  : coveragePct >= 50
+                  ? 'bg-[#B48A3E]'
+                  : 'bg-[#B91C1C]'
+              }`}
+              style={{ width: `${coveragePct}%` }}
+            />
+          </div>
+        </div>
+      </section>
+
       {/* 1. Accountability Pipeline Flowchart */}
       <AuditFlowchart />
+
+      {/* Commuter & Field Tools Showcase Strip */}
+      <section aria-label="Commuter and Field Tools" className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <Link
+          to="/map?mode=route"
+          className="group bg-white rounded-xl border border-[#E2E8F0] hover:border-[#B48A3E] p-5 sm:p-6 shadow-xs transition-all flex items-start gap-4"
+        >
+          <div className="w-11 h-11 rounded-lg bg-[#FAF9F6] border border-[#E2E8F0] group-hover:border-[#B48A3E]/50 flex items-center justify-center shrink-0">
+            <Navigation className="w-5 h-5 text-[#107548]" />
+          </div>
+          <div className="space-y-1.5 flex-1 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-[#107548]">
+                Commuter Routing
+              </span>
+              <ArrowRight className="w-4 h-4 text-[#CBD5E1] group-hover:text-[#B48A3E] group-hover:translate-x-0.5 transition-all shrink-0" />
+            </div>
+            <h2 className="text-base font-serif font-bold text-[#0F2342] group-hover:text-[#B48A3E] transition-colors">
+              Smooth Route Navigation
+            </h2>
+            <p className="text-xs text-[#64748B] leading-relaxed">
+              Two-Wheeler &amp; Car lowest-hazard routing that scores live potholes and low-RHI stretches alongside fastest OSRM paths.
+            </p>
+          </div>
+        </Link>
+
+        <Link
+          to="/map?mode=drive"
+          className="group bg-white rounded-xl border border-[#E2E8F0] hover:border-[#B48A3E] p-5 sm:p-6 shadow-xs transition-all flex items-start gap-4"
+        >
+          <div className="w-11 h-11 rounded-lg bg-[#FAF9F6] border border-[#E2E8F0] group-hover:border-[#B48A3E]/50 flex items-center justify-center shrink-0">
+            <Radar className="w-5 h-5 text-[#B48A3E]" />
+          </div>
+          <div className="space-y-1.5 flex-1 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-[#B48A3E]">
+                Field Safety
+              </span>
+              <ArrowRight className="w-4 h-4 text-[#CBD5E1] group-hover:text-[#B48A3E] group-hover:translate-x-0.5 transition-all shrink-0" />
+            </div>
+            <h2 className="text-base font-serif font-bold text-[#0F2342] group-hover:text-[#B48A3E] transition-colors">
+              Live Drive-Mode Audio Alerts
+            </h2>
+            <p className="text-xs text-[#64748B] leading-relaxed">
+              Real-time GPS proximity radar and desktop Drive Simulator issuing spoken hazard warnings within 120 m of unresolved defects.
+            </p>
+          </div>
+        </Link>
+      </section>
 
       {/* 2. Fiscal & SLA Flow Diagram */}
       <section aria-label="Fiscal and SLA Flow Diagram" className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -566,21 +718,21 @@ export default function PortalHomePage() {
                   <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden flex border border-[#E2E8F0]">
                     {cat.healthy > 0 && (
                       <div
-                        className="h-full bg-[#107548]"
+                        className="h-full bg-[#107548] transition-all duration-500 ease-out"
                         style={{ width: `${cat.healthyPct}%` }}
                         title={`Healthy: ${cat.healthy}`}
                       />
                     )}
                     {cat.moderate > 0 && (
                       <div
-                        className="h-full bg-[#C27803]"
+                        className="h-full bg-[#C27803] transition-all duration-500 ease-out"
                         style={{ width: `${cat.moderatePct}%` }}
                         title={`Moderate: ${cat.moderate}`}
                       />
                     )}
                     {cat.critical > 0 && (
                       <div
-                        className="h-full bg-[#B91C1C]"
+                        className="h-full bg-[#B91C1C] transition-all duration-500 ease-out"
                         style={{ width: `${cat.criticalPct}%` }}
                         title={`Critical: ${cat.critical}`}
                       />
@@ -760,7 +912,7 @@ export default function PortalHomePage() {
                       <div className="w-16 hidden sm:block">
                         <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
                           <div
-                            className={`h-full rounded-full ${tone.bar}`}
+                            className={`h-full rounded-full transition-all duration-500 ease-out ${tone.bar}`}
                             style={{ width: `${Math.min(100, score)}%` }}
                           />
                         </div>
@@ -839,6 +991,18 @@ export default function PortalHomePage() {
             <span>Open Full Executive Overview →</span>
           </Link>
         </div>
+
+        {/* Sample Audit Dataset Disclaimer Footer */}
+        <footer className="pt-4 border-t border-[#E2E8F0] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-[#64748B]">
+          <div className="inline-flex items-center gap-2 flex-wrap">
+            <span className="font-mono font-bold text-[10px] px-2 py-0.5 rounded bg-[#FAF9F6] border border-[#CBD5E1] text-[#0F2342] uppercase tracking-wide">
+              Sample Audit Dataset · OSM / Synthetic Demo Records
+            </span>
+            <span>
+              Road geometry sourced from OpenStreetMap / Bengaluru master CSV; complaints, dates, contacts, and fiscal figures include synthetic demonstration records.
+            </span>
+          </div>
+        </footer>
       </section>
     </div>
   );

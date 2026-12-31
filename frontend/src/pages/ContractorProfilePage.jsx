@@ -4,6 +4,7 @@ import axios from 'axios';
 import { ArrowRight, ExternalLink, ShieldAlert, Clock } from 'lucide-react';
 import { useRoadWatch } from '../context/RoadWatchContext';
 import Breadcrumbs from '../components/Breadcrumbs';
+import GradeFormulaPopover from '../components/GradeFormulaPopover';
 import {
   DLP_STATUS_BADGES,
   GRADE_BADGES,
@@ -119,7 +120,7 @@ export default function ContractorProfilePage() {
 
   if (isLoading) {
     return (
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 animate-pulse">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 animate-pulse">
         <div className="h-3.5 w-64 bg-slate-200 rounded" />
         <div className="space-y-3 pb-6 border-b border-[#E2E8F0]">
           <div className="h-5 w-36 bg-slate-200 rounded" />
@@ -212,7 +213,7 @@ export default function ContractorProfilePage() {
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 animate-fade-in">
+    <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
       <Breadcrumbs
         items={[
           { label: 'Portal', to: '/' },
@@ -235,6 +236,7 @@ export default function ContractorProfilePage() {
             >
               Grade {grade} · {accountabilityScore}/100
             </span>
+            <GradeFormulaPopover align="left" />
             <span className="text-xs text-[#64748B] font-mono">{displayRegion}</span>
           </div>
           <h1 className="text-3xl font-serif font-bold text-[#0F2342] tracking-tight">

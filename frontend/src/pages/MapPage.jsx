@@ -1,4 +1,5 @@
 import React, { useState, useCallback, useRef, useMemo, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { useRoadWatch } from '../context/RoadWatchContext';
 import MapView from '../components/MapView';
@@ -35,6 +36,9 @@ function pickPrimaryWarning(hazards) {
 }
 
 export default function MapPage() {
+  const [searchParams] = useSearchParams();
+  const modeParamAppliedRef = useRef(false);
+
   const {
     currentRegion,
     setCurrentRegion,
@@ -583,6 +587,21 @@ export default function MapPage() {
     setRoutePanelCollapsed(false);
   }, [handleExitDriveMode]);
 
+  // Honor ?mode=route and ?mode=drive launch links from Portal Home
+  useEffect(() => {
+    if (modeParamAppliedRef.current) return;
+    const mode = (searchParams.get('mode') || '').toLowerCase();
+    if (mode === 'route') {
+      modeParamAppliedRef.current = true;
+      setSelectedRoad(null);
+      setRouteModeOpen(true);
+      setRoutePanelCollapsed(false);
+    } else if (mode === 'drive') {
+      modeParamAppliedRef.current = true;
+      handleStartFreeDrive();
+    }
+  }, [searchParams, setSelectedRoad, handleStartFreeDrive]);
+
   const handleSelectActiveRouteKey = useCallback(
     (nextKey) => {
       setActiveRouteKey(nextKey);
@@ -738,13 +757,13 @@ export default function MapPage() {
   }, []);
 
   return (
-    <div className="relative w-full h-[calc(100dvh-7rem)] lg:h-[calc(100vh-4rem)] flex flex-col bg-[#FAF9F6]">
+    <div className="relative w-full h-[calc(100dvh-var(--rw-chrome-h,7rem))] flex flex-col bg-[#FAF9F6]">
       <div className="bg-[#FAF9F6] border-b border-[#E2E8F0] px-4 sm:px-6 lg:px-8 py-2 shrink-0">
-        <div className="max-w-7xl mx-auto">
+        <div className="max-w-[1440px] mx-auto">
           <Breadcrumbs
             items={[
               { label: 'Portal', to: '/' },
-              { label: 'Tap-a-Road GIS Map' },
+              { label: 'GIS Map' },
             ]}
           />
         </div>
@@ -783,9 +802,9 @@ export default function MapPage() {
         />
 
         {/* Live Drive-Mode HUD Banner (docked cleanly inside map canvas below Header z-50) */}
-        {driveActive && (
-          <DriveModeHUD
-            driveMode={driveSource}
+        <DriveModeHUD
+          open={driveActive}
+          driveMode={driveSource}
             hasActiveRoute={Boolean(activeRoute && routeMetrics.totalM > 0)}
             isFreeDrive={driveFreeMode}
             routeLabel={activeRouteLabel}
@@ -814,12 +833,11 @@ export default function MapPage() {
             onExit={handleExitDriveMode}
             onOpenRoutePlanner={handleOpenRoutePlannerFromDrive}
           />
-        )}
 
         {/* Collapsible Smooth Route Planner Docked Below Navbar (hidden while driving) */}
-        {routeModeOpen && !driveActive && (
-          <RoutePlannerPanel
-            isCollapsed={routePanelCollapsed}
+        <RoutePlannerPanel
+          open={routeModeOpen && !driveActive}
+          isCollapsed={routePanelCollapsed}
             onToggleCollapse={() => setRoutePanelCollapsed((p) => !p)}
             onClose={() => {
               setRouteModeOpen(false);
@@ -851,7 +869,6 @@ export default function MapPage() {
             onFocusHazard={handleFocusHazard}
             onStartDriveMode={handleStartRouteDrive}
           />
-        )}
 
         {/* Loading GIS Telemetry Indicator (positioned cleanly away from top-right toggle) */}
         {loading && (
@@ -863,22 +880,18 @@ export default function MapPage() {
       </div>
 
       {/* Progressive Disclosure: Docked Flush Below Top Navbar (covers right side of breadcrumb bar when open) */}
-      {selectedRoad && (
-        <RoadDetailDrawer
-          road={selectedRoad}
-          onClose={() => setSelectedRoad(null)}
-          onSelectComplaint={(c) => setSelectedComplaint(c)}
-        />
-      )}
+      <RoadDetailDrawer
+        road={selectedRoad}
+        onClose={() => setSelectedRoad(null)}
+        onSelectComplaint={(c) => setSelectedComplaint(c)}
+      />
 
       {/* Progressive Disclosure: Evidence Modal */}
-      {selectedComplaint && (
-        <EvidenceModal
-          complaint={selectedComplaint}
-          onClose={() => setSelectedComplaint(null)}
-          onStatusUpdated={refreshData}
-        />
-      )}
+      <EvidenceModal
+        complaint={selectedComplaint}
+        onClose={() => setSelectedComplaint(null)}
+        onStatusUpdated={refreshData}
+      />
     </div>
   );
 }

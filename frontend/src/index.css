@@ -196,9 +196,42 @@
   text-decoration: none !important;
 }
 
-/* Micro defect pin hover feedback */
+/* Micro defect pin hover feedback & zoom-gated entrance */
+@keyframes rwPinEnter {
+  from {
+    opacity: 0;
+    transform: scale(0.65);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 .custom-defect-marker .rw-pin-dot {
-  transition: transform 0.16s ease, box-shadow 0.16s ease;
+  transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.15s ease;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .custom-defect-marker .rw-pin-dot {
+    animation: rwPinEnter 0.18s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+
+  .leaflet-popup-content-wrapper {
+    animation: rwPopupEnter 0.16s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    transform-origin: bottom center;
+  }
+}
+
+@keyframes rwPopupEnter {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .custom-defect-marker:hover .rw-pin-dot {
@@ -222,8 +255,10 @@
   }
 }
 
-.defect-pin-pulse {
-  animation: defect-pin-pulse 2.2s infinite ease-out;
+@media (prefers-reduced-motion: no-preference) {
+  .defect-pin-pulse {
+    animation: defect-pin-pulse 2.2s infinite ease-out;
+  }
 }
 
 /* Active Approached Hazard Radar Pulse (Drive Mode <= 120m) */
@@ -242,8 +277,10 @@
   }
 }
 
-.drive-hazard-pulse {
-  animation: drive-hazard-pulse 1.3s infinite ease-out;
+@media (prefers-reduced-motion: no-preference) {
+  .drive-hazard-pulse {
+    animation: drive-hazard-pulse 1.3s infinite ease-out;
+  }
 }
 
 .custom-vehicle-marker .drive-vehicle-arrow {
@@ -266,8 +303,10 @@
   }
 }
 
-.royal-pulse {
-  animation: royal-pulse 2.2s infinite ease-in-out;
+@media (prefers-reduced-motion: no-preference) {
+  .royal-pulse {
+    animation: royal-pulse 2.2s infinite ease-in-out;
+  }
 }
 
 @keyframes fadeIn {
@@ -281,11 +320,81 @@
 }
 
 .animate-fade-in {
-  animation: fadeIn 0.25s ease-out forwards;
+  animation: fadeIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .animate-scale-up {
-  animation: scaleUp 0.25s ease-out forwards;
+  animation: scaleUp 0.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Civic Audit Tactile Click & Arrow Nudge Utilities */
+.rw-tactile {
+  transition-property: color, background-color, border-color, box-shadow, opacity, transform;
+  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rw-tactile:not(:disabled):active,
+  button:not(:disabled):not(.rw-no-press):not([class*="translate-"]):active {
+    transform: scale(0.98);
+  }
+
+  .group:hover .rw-nudge {
+    transform: translateX(2px);
+  }
+}
+
+.rw-nudge {
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Refined Scanning Shimmer Bar (AI Inspector Analysis) */
+@keyframes rwScanShimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.rw-scan-bar {
+  position: relative;
+  overflow: hidden;
+  background: #E2E8F0;
+}
+
+.rw-scan-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, #B48A3E, #0F2342, transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rw-scan-bar::after {
+    animation: rwScanShimmer 1.35s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-in,
+  .animate-scale-up {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+
+  .leaflet-tile-pane {
+    transition: none;
+  }
+
+  .rw-scan-bar::after {
+    width: 100%;
+    opacity: 0.45;
+  }
 }
 
 /* Modal & slide-over scroll containment (progressive enhancement) */

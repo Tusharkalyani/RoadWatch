@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
   ArrowRight,
@@ -20,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { SEVERITY_BADGES, casePath } from '../utils/navigation';
+import { panelSlideVariants, popoverVariants, tabIndicatorTransition } from '../utils/motion';
 
 export const ROUTE_PRESETS = [
   {
@@ -156,62 +158,72 @@ function SearchableRoadSelect({
         </div>
       )}
 
-      {open && (
-        <div className="absolute left-7 right-0 top-9 z-40 bg-white rounded-lg border border-[#E2E8F0] shadow-lg overflow-hidden">
-          <div className="p-2 border-b border-[#E2E8F0] bg-[#FAF9F6]">
-            <input
-              type="text"
-              autoFocus
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Filter mapped roads..."
-              className="w-full px-2.5 py-1.5 text-xs rounded border border-[#CBD5E1] bg-white text-[#1E293B] focus:outline-none focus:border-[#B48A3E]"
-            />
-          </div>
-          <div className="max-h-44 overflow-y-auto divide-y divide-slate-100">
-            {filteredRoads.length === 0 ? (
-              <div className="px-3 py-3 text-[11px] text-[#64748B] italic text-center">
-                No matching mapped roads. Try clicking the map with Pin.
-              </div>
-            ) : (
-              filteredRoads.map((r) => (
-                <button
-                  key={r.id}
-                  type="button"
-                  onClick={() => handleChooseRoad(r)}
-                  className="w-full px-3 py-2 text-left hover:bg-[#FAF9F6] transition-colors flex items-center justify-between gap-2 cursor-pointer"
-                >
-                  <div className="min-w-0">
-                    <div className="text-xs font-medium text-[#0F2342] truncate">
-                      {r.name}
-                    </div>
-                    <div className="text-[10px] text-[#64748B] font-mono">
-                      {r.road_type}
-                      {r.bbmp_division ? ` · ${r.bbmp_division}` : ''}
-                    </div>
-                  </div>
-                  <span
-                    className={`text-[10px] font-mono font-bold tabular-nums shrink-0 ${
-                      r.road_health_score >= 70
-                        ? 'text-[#107548]'
-                        : r.road_health_score >= 40
-                        ? 'text-[#C27803]'
-                        : 'text-[#B91C1C]'
-                    }`}
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            key="road-select-dropdown"
+            variants={popoverVariants}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            className="absolute left-7 right-0 top-9 z-40 bg-white rounded-lg border border-[#E2E8F0] shadow-lg overflow-hidden origin-top"
+          >
+            <div className="p-2 border-b border-[#E2E8F0] bg-[#FAF9F6]">
+              <input
+                type="text"
+                autoFocus
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Filter mapped roads..."
+                className="w-full px-2.5 py-1.5 text-xs rounded border border-[#CBD5E1] bg-white text-[#1E293B] focus:outline-none focus:border-[#B48A3E]"
+              />
+            </div>
+            <div className="max-h-44 overflow-y-auto divide-y divide-slate-100">
+              {filteredRoads.length === 0 ? (
+                <div className="px-3 py-3 text-[11px] text-[#64748B] italic text-center">
+                  No matching mapped roads. Try clicking the map with Pin.
+                </div>
+              ) : (
+                filteredRoads.map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => handleChooseRoad(r)}
+                    className="w-full px-3 py-2 text-left hover:bg-[#FAF9F6] transition-colors flex items-center justify-between gap-2 cursor-pointer"
                   >
-                    {r.road_health_score}
-                  </span>
-                </button>
-              ))
-            )}
-          </div>
-        </div>
-      )}
+                    <div className="min-w-0">
+                      <div className="text-xs font-medium text-[#0F2342] truncate">
+                        {r.name}
+                      </div>
+                      <div className="text-[10px] text-[#64748B] font-mono">
+                        {r.road_type}
+                        {r.bbmp_division ? ` · ${r.bbmp_division}` : ''}
+                      </div>
+                    </div>
+                    <span
+                      className={`text-[10px] font-mono font-bold tabular-nums shrink-0 ${
+                        r.road_health_score >= 70
+                          ? 'text-[#107548]'
+                          : r.road_health_score >= 40
+                          ? 'text-[#C27803]'
+                          : 'text-[#B91C1C]'
+                      }`}
+                    >
+                      {r.road_health_score}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
 
 export default function RoutePlannerPanel({
+  open = true,
   isCollapsed,
   onToggleCollapse,
   onClose,
@@ -269,32 +281,44 @@ export default function RoutePlannerPanel({
     return 'Lower surface risk';
   }, [comparison]);
 
-  if (isCollapsed) {
-    return (
-      <div className="absolute top-4 left-4 z-20 max-w-[calc(100%-11rem)] animate-fade-in">
-        <button
-          type="button"
-          onClick={onToggleCollapse}
-          className="bg-white/95 backdrop-blur-md border border-[#E2E8F0] shadow-md rounded-full px-3.5 py-2 flex items-center gap-2 text-xs text-[#0F2342] hover:border-[#B48A3E] transition-colors cursor-pointer"
-        >
-          <Route className="w-3.5 h-3.5 text-[#B48A3E] shrink-0" />
-          <span className="font-serif font-bold whitespace-nowrap">Smooth Route</span>
-          {routeResult && (
-            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-50 text-[#107548] border border-emerald-200 tabular-nums whitespace-nowrap">
-              {smoothest.smoothness_score}/100
-            </span>
-          )}
-          <ChevronDown className="w-3.5 h-3.5 text-[#64748B] shrink-0" />
-        </button>
-      </div>
-    );
-  }
-
   return (
-    <section
-      aria-label="Smooth Route Planner"
-      className="absolute top-4 left-4 z-20 w-[calc(100%-2rem)] sm:w-[362px] max-h-[calc(100%-6.75rem)] bg-white/98 backdrop-blur-md border border-[#E2E8F0] rounded-xl shadow-[0_14px_34px_-10px_rgba(15,35,66,0.22)] flex flex-col overflow-hidden animate-fade-in"
-    >
+    <AnimatePresence mode="wait">
+      {open && isCollapsed && (
+        <motion.div
+          key="route-planner-collapsed"
+          variants={panelSlideVariants}
+          initial="initial"
+          animate="animate"
+          exit="exit"
+          className="absolute top-4 left-4 z-20 max-w-[calc(100%-11rem)]"
+        >
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            className="bg-white/95 backdrop-blur-md border border-[#E2E8F0] shadow-md rounded-full px-3.5 py-2 flex items-center gap-2 text-xs text-[#0F2342] hover:border-[#B48A3E] transition-colors cursor-pointer"
+          >
+            <Route className="w-3.5 h-3.5 text-[#B48A3E] shrink-0" />
+            <span className="font-serif font-bold whitespace-nowrap">Smooth Route</span>
+            {routeResult && (
+              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-50 text-[#107548] border border-emerald-200 tabular-nums whitespace-nowrap">
+                {smoothest.smoothness_score}/100
+              </span>
+            )}
+            <ChevronDown className="w-3.5 h-3.5 text-[#64748B] shrink-0" />
+          </button>
+        </motion.div>
+      )}
+
+      {open && !isCollapsed && (
+        <motion.section
+          key="route-planner-expanded"
+          variants={panelSlideVariants}
+          initial="initial"
+          animate="animate"
+          exit="exit"
+          aria-label="Smooth Route Planner"
+          className="absolute top-4 left-4 z-20 w-[calc(100%-2rem)] sm:w-[362px] max-h-[calc(100%-6.75rem)] bg-white/98 backdrop-blur-md border border-[#E2E8F0] rounded-xl shadow-[0_14px_34px_-10px_rgba(15,35,66,0.22)] flex flex-col overflow-hidden"
+        >
       {/* Navy Civic Header */}
       <div className="px-3.5 py-2.5 bg-[#0F2342] text-white border-b border-[#1E3A5F] flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
@@ -397,14 +421,21 @@ export default function RoutePlannerPanel({
                   type="button"
                   onClick={() => onChangeVehicleMode(id)}
                   aria-pressed={active}
-                  className={`px-2 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
+                  className={`relative px-2 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
                     active
-                      ? 'bg-[#0F2342] text-white shadow-2xs'
+                      ? 'text-white'
                       : 'text-[#64748B] hover:text-[#0F2342]'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{label}</span>
+                  {active && (
+                    <motion.span
+                      layoutId="route-vehicle-pill"
+                      transition={tabIndicatorTransition}
+                      className="absolute inset-0 rounded-md bg-[#0F2342] shadow-2xs"
+                    />
+                  )}
+                  <Icon className="relative z-10 w-3.5 h-3.5" />
+                  <span className="relative z-10">{label}</span>
                 </button>
               );
             })}
@@ -685,6 +716,8 @@ export default function RoutePlannerPanel({
           </div>
         )}
       </div>
-    </section>
+        </motion.section>
+      )}
+    </AnimatePresence>
   );
 }

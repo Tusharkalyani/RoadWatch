@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   X,
   Clock,
@@ -10,18 +11,21 @@ import {
 } from 'lucide-react';
 import { useRoadWatch } from '../context/RoadWatchContext';
 import { resolveEvidenceUrl, FALLBACK_EVIDENCE_FRAME } from '../utils/imageFallback';
+import DetectionBadges from './DetectionBadges';
+import { backdropVariants, modalVariants } from '../utils/motion';
 import {
   COMPLAINT_STATUS_OPTIONS,
   SEVERITY_BADGES,
   STATUS_BADGES,
   casePath,
   contractorPath,
+  formatAiConfidence,
   getSlaInfo,
   isResolvedStatus,
   roadPath,
 } from '../utils/navigation';
 
-export default function EvidenceModal({ complaint, onClose, onStatusUpdated }) {
+function EvidenceModalBody({ complaint, onClose, onStatusUpdated }) {
   const {
     complaints,
     roads,
@@ -30,7 +34,13 @@ export default function EvidenceModal({ complaint, onClose, onStatusUpdated }) {
     updateComplaintStatus,
   } = useRoadWatch();
 
-  if (!complaint) return null;
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose?.();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   // Always read the freshest record from context so optimistic updates reflect immediately
   const liveComplaint =
@@ -69,11 +79,23 @@ export default function EvidenceModal({ complaint, onClose, onStatusUpdated }) {
   const lngDisplay = (Number(liveComplaint.longitude) || 0).toFixed(4);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0F2342]/60 backdrop-blur-sm animate-fade-in"
+    <motion.div
+      key="evidence-modal-backdrop"
+      variants={backdropVariants}
+      initial="initial"
+      animate="animate"
+      exit="exit"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/25 backdrop-blur-[2px]"
       onClick={onClose}
     >
-      <div
+      <motion.div
+        key="evidence-modal-dialog"
+        variants={modalVariants}
+        initial="initial"
+        animate="animate"
+        exit="exit"
+        role="dialog"
+        aria-modal="true"
         className="bg-white border border-[#E2E8F0] rounded-xl max-w-3xl w-full overflow-hidden shadow-2xl max-h-[90vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
@@ -181,8 +203,15 @@ export default function EvidenceModal({ complaint, onClose, onStatusUpdated }) {
                 Model Confidence
               </span>
               <span className="text-sm font-bold text-[#B48A3E] mt-0.5 block font-mono tabular-nums">
-                {((Number(liveComplaint.confidence) || 0) * 100).toFixed(1)}%
+                {formatAiConfidence(liveComplaint)}
               </span>
+              <div className="flex flex-wrap items-center gap-1 mt-1">
+                <DetectionBadges
+                  source={liveComplaint.detection_source}
+                  needsHumanReview={liveComplaint.needs_human_review}
+                  compact
+                />
+              </div>
             </div>
             <div className="bg-white p-3.5 rounded-lg border border-[#E2E8F0]">
               <span className="text-[11px] text-[#64748B] block uppercase tracking-wider font-semibold">
@@ -241,7 +270,7 @@ export default function EvidenceModal({ complaint, onClose, onStatusUpdated }) {
                 <span className="text-xs text-[#64748B] block font-medium">
                   Assigned Authority:
                 </span>
-                <span className="text-sm font-semibold text-[#0F2342] block mt-0.5">
+                <span className="text-sm font-semibold text-[#0F2342] block mt-0.5 break-words">
                   {liveComplaint.routed_authority}
                 </span>
               </div>
@@ -323,10 +352,10 @@ export default function EvidenceModal({ complaint, onClose, onStatusUpdated }) {
           <Link
             to={casePath(liveComplaint.tracking_id)}
             onClick={onClose}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F2342] hover:text-[#B48A3E] hover:underline"
+            className="group inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F2342] hover:text-[#B48A3E] hover:underline"
           >
             <span>Open Full Case File &amp; Repair Proof Upload</span>
-            <ArrowRight className="w-3.5 h-3.5 text-[#B48A3E]" />
+            <ArrowRight className="w-3.5 h-3.5 text-[#B48A3E] rw-nudge" />
           </Link>
           <button
             type="button"
@@ -336,7 +365,22 @@ export default function EvidenceModal({ complaint, onClose, onStatusUpdated }) {
             Dismiss Record
           </button>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
+  );
+}
+
+export default function EvidenceModal({ complaint, onClose, onStatusUpdated }) {
+  return (
+    <AnimatePresence>
+      {complaint && (
+        <EvidenceModalBody
+          key={complaint.tracking_id || complaint.id || 'evidence-modal'}
+          complaint={complaint}
+          onClose={onClose}
+          onStatusUpdated={onStatusUpdated}
+        />
+      )}
+    </AnimatePresence>
   );
 }

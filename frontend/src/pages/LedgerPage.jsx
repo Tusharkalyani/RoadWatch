@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { motion } from 'framer-motion';
 import {
   Search,
   RefreshCw,
@@ -20,12 +21,17 @@ import {
 import { useRoadWatch } from '../context/RoadWatchContext';
 import EvidenceModal from '../components/EvidenceModal';
 import Breadcrumbs from '../components/Breadcrumbs';
+import DetectionBadges from '../components/DetectionBadges';
+import GradeFormulaPopover from '../components/GradeFormulaPopover';
+import InfoTip from '../components/InfoTip';
+import { stepSwapVariants, tabIndicatorTransition } from '../utils/motion';
 import {
   ContractorFullDetailPanel,
   EscalationFullDetailPanel,
   RoadFullDetailPanel,
 } from '../components/LedgerDetailPanels';
 import {
+  CIVIC_TOOLTIPS,
   COMPLAINT_STATUS_OPTIONS,
   DLP_STATUS_BADGES,
   GRADE_BADGES,
@@ -34,6 +40,7 @@ import {
   casePath,
   contractorPath,
   downloadCsv,
+  formatAiConfidence,
   formatCrores,
   formatLakhs,
   getBudgetUtilizationPct,
@@ -606,7 +613,7 @@ export default function LedgerPage() {
       : filteredEscalations.length;
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 animate-fade-in">
+    <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       <Breadcrumbs
         items={[
           { label: 'Portal', to: '/' },
@@ -659,6 +666,13 @@ export default function LedgerPage() {
           <p className="text-xs text-[#64748B] mt-1 max-w-2xl leading-relaxed">
             Unified public registry of statutory SLA escalations, mapped road corridors, and backend-scored contractor accountability across NHAI, State PWD, and BBMP.
           </p>
+          <div className="mt-2.5 inline-flex flex-wrap items-center gap-2 text-[11px] text-[#64748B] bg-[#FAF9F6] border border-[#E2E8F0] rounded-lg px-2.5 py-1.5">
+            <span className="font-mono font-bold text-[10px] text-[#0F2342] uppercase tracking-wide">
+              Sample Audit Dataset · OSM / Synthetic Demo Records
+            </span>
+            <span className="hidden sm:inline">•</span>
+            <span>Bengaluru road geometry from master CSV / OSM; demo complaints, dates &amp; office contacts are synthetic.</span>
+          </div>
         </div>
 
         {/* Strict Single Primary Action Button on Page */}
@@ -692,15 +706,15 @@ export default function LedgerPage() {
               role="tab"
               aria-selected={isActive}
               onClick={() => handleTabChange(tab.id)}
-              className={`inline-flex items-center gap-2 px-4 py-3 text-xs font-bold tracking-wide border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+              className={`relative inline-flex items-center gap-2 px-4 py-3 text-xs font-bold tracking-wide transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 isActive
-                  ? 'border-[#B48A3E] text-[#0F2342] bg-white/80'
-                  : 'border-transparent text-[#64748B] hover:text-[#0F2342] hover:bg-slate-50/70'
+                  ? 'text-[#0F2342] bg-white/80'
+                  : 'text-[#64748B] hover:text-[#0F2342] hover:bg-slate-50/70'
               }`}
             >
               <span>{tab.label}</span>
               <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold tabular-nums border ${
+                className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold tabular-nums border transition-colors ${
                   isActive
                     ? 'bg-[#0F2342] text-[#B48A3E] border-[#0F2342]'
                     : 'bg-[#FAF9F6] text-[#64748B] border-[#E2E8F0]'
@@ -708,14 +722,28 @@ export default function LedgerPage() {
               >
                 {tab.count}
               </span>
+              {isActive && (
+                <motion.span
+                  layoutId="ledger-tab-indicator"
+                  transition={tabIndicatorTransition}
+                  className="absolute bottom-0 inset-x-0 h-[2px] bg-[#B48A3E]"
+                />
+              )}
             </button>
           );
         })}
       </div>
 
-      {/* Tab 3 Summary Strip (Compact 4-Stat Bar) */}
+      {/* Tab 3 Summary Strip (Compact 4-Stat Bar + Grade Formula Explainer) */}
       {activeTab === 'contractors' && (
-        <div className="bg-white rounded-xl border border-[#E2E8F0] shadow-2xs overflow-hidden">
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+            <span className="text-[11px] text-[#64748B]">
+              Scores computed live on the backend from portfolio RHI, overdue SLAs, DLP breaches, and critical defects.
+            </span>
+            <GradeFormulaPopover align="right" />
+          </div>
+          <div className="bg-white rounded-xl border border-[#E2E8F0] shadow-2xs overflow-hidden">
           <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-[#E2E8F0]">
             <div className="p-4 sm:px-5">
               <span className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] block">
@@ -762,6 +790,7 @@ export default function LedgerPage() {
               </div>
             </div>
           </div>
+        </div>
         </div>
       )}
 
@@ -908,28 +937,42 @@ export default function LedgerPage() {
             <button
               type="button"
               onClick={() => handleToggleFullDetails(false)}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
+              className={`relative inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 !fullDetailsMode
-                  ? 'bg-white text-[#0F2342] shadow-2xs border border-[#E2E8F0]'
-                  : 'text-[#64748B] hover:text-[#0F2342] border border-transparent'
+                  ? 'text-[#0F2342]'
+                  : 'text-[#64748B] hover:text-[#0F2342]'
               }`}
               title="Compact scannable table rows"
             >
-              <Rows3 className="w-3.5 h-3.5 text-[#B48A3E]" />
-              <span>Compact</span>
+              {!fullDetailsMode && (
+                <motion.span
+                  layoutId="ledger-view-pill"
+                  transition={tabIndicatorTransition}
+                  className="absolute inset-0 rounded-md bg-white shadow-2xs border border-[#E2E8F0]"
+                />
+              )}
+              <Rows3 className="relative z-10 w-3.5 h-3.5 text-[#B48A3E]" />
+              <span className="relative z-10">Compact</span>
             </button>
             <button
               type="button"
               onClick={() => handleToggleFullDetails(true)}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
+              className={`relative inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 fullDetailsMode
-                  ? 'bg-white text-[#0F2342] shadow-2xs border border-[#B48A3E]/60'
-                  : 'text-[#64748B] hover:text-[#0F2342] border border-transparent'
+                  ? 'text-[#0F2342]'
+                  : 'text-[#64748B] hover:text-[#0F2342]'
               }`}
               title="Show every detail for every road, contractor, and filing inline"
             >
-              <LayoutList className="w-3.5 h-3.5 text-[#B48A3E]" />
-              <span>Full Details</span>
+              {fullDetailsMode && (
+                <motion.span
+                  layoutId="ledger-view-pill"
+                  transition={tabIndicatorTransition}
+                  className="absolute inset-0 rounded-md bg-white shadow-2xs border border-[#B48A3E]/60"
+                />
+              )}
+              <LayoutList className="relative z-10 w-3.5 h-3.5 text-[#B48A3E]" />
+              <span className="relative z-10">Full Details</span>
             </button>
           </div>
 
@@ -960,15 +1003,22 @@ export default function LedgerPage() {
                   key={chip.id}
                   type="button"
                   onClick={() => setStatusFilter(chip.id)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors whitespace-nowrap cursor-pointer ${
                     active
-                      ? 'bg-[#0F2342] text-white border-[#0F2342]'
+                      ? 'text-white border-[#0F2342]'
                       : 'bg-[#FAF9F6] text-[#1E293B] border-[#CBD5E1] hover:border-[#B48A3E]'
                   }`}
                 >
-                  <span>{chip.label}</span>
+                  {active && (
+                    <motion.span
+                      layoutId="ledger-esc-status-pill"
+                      transition={tabIndicatorTransition}
+                      className="absolute inset-0 rounded-full bg-[#0F2342]"
+                    />
+                  )}
+                  <span className="relative z-10">{chip.label}</span>
                   <span
-                    className={`font-mono text-[10px] tabular-nums ${
+                    className={`relative z-10 font-mono text-[10px] tabular-nums ${
                       active
                         ? 'text-[#B48A3E]'
                         : chip.tone === 'emerald'
@@ -1001,15 +1051,22 @@ export default function LedgerPage() {
                   key={chip.id}
                   type="button"
                   onClick={() => setRoadQuickFilter(chip.id)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors whitespace-nowrap ${
+                  className={`relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors whitespace-nowrap cursor-pointer ${
                     active
-                      ? 'bg-[#0F2342] text-white border-[#0F2342]'
+                      ? 'text-white border-[#0F2342]'
                       : 'bg-[#FAF9F6] text-[#1E293B] border-[#CBD5E1] hover:border-[#B48A3E]'
                   }`}
                 >
-                  <span>{chip.label}</span>
+                  {active && (
+                    <motion.span
+                      layoutId="ledger-road-quick-pill"
+                      transition={tabIndicatorTransition}
+                      className="absolute inset-0 rounded-full bg-[#0F2342]"
+                    />
+                  )}
+                  <span className="relative z-10">{chip.label}</span>
                   <span
-                    className={`font-mono text-[10px] tabular-nums ${
+                    className={`relative z-10 font-mono text-[10px] tabular-nums ${
                       active
                         ? 'text-[#B48A3E]'
                         : chip.tone === 'rose' && chip.count > 0
@@ -1071,15 +1128,22 @@ export default function LedgerPage() {
                   key={chip.id}
                   type="button"
                   onClick={() => setContractorQuickFilter(chip.id)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors whitespace-nowrap ${
+                  className={`relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors whitespace-nowrap cursor-pointer ${
                     active
-                      ? 'bg-[#0F2342] text-white border-[#0F2342]'
+                      ? 'text-white border-[#0F2342]'
                       : 'bg-[#FAF9F6] text-[#1E293B] border-[#CBD5E1] hover:border-[#B48A3E]'
                   }`}
                 >
-                  <span>{chip.label}</span>
+                  {active && (
+                    <motion.span
+                      layoutId="ledger-con-quick-pill"
+                      transition={tabIndicatorTransition}
+                      className="absolute inset-0 rounded-full bg-[#0F2342]"
+                    />
+                  )}
+                  <span className="relative z-10">{chip.label}</span>
                   <span
-                    className={`font-mono text-[10px] tabular-nums ${
+                    className={`relative z-10 font-mono text-[10px] tabular-nums ${
                       active
                         ? 'text-[#B48A3E]'
                         : chip.tone === 'rose' && chip.count > 0
@@ -1139,16 +1203,31 @@ export default function LedgerPage() {
 
       {/* ================= TAB 1: SLA ESCALATIONS ================= */}
       {activeTab === 'escalations' && (
-        <div className="bg-white rounded-xl border border-[#E2E8F0] overflow-hidden shadow-sm">
+        <motion.div
+          key="ledger-tab-escalations"
+          variants={stepSwapVariants}
+          initial="initial"
+          animate="animate"
+          className="bg-white rounded-xl border border-[#E2E8F0] overflow-hidden shadow-sm"
+        >
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-[#FAF9F6] text-[#64748B] font-bold uppercase tracking-wider text-[10px] border-b border-[#E2E8F0]">
                 <tr>
-                  <th className="py-3.5 px-3.5">Tracking ID</th>
-                  <th className="py-3.5 px-2.5">Road &amp; Contractor</th>
-                  <th className="py-3.5 px-2.5">Damage &amp; Severity</th>
-                  <th className="py-3.5 px-2.5">Routed Authority</th>
-                  <th className="py-3.5 px-2.5 whitespace-nowrap">SLA Deadline</th>
+                  <th className="py-3.5 px-3.5 whitespace-nowrap">Tracking ID</th>
+                  <th className="py-3.5 px-3 min-w-[210px]">Road &amp; Contractor</th>
+                  <th className="py-3.5 px-3 min-w-[170px]">Damage &amp; Severity</th>
+                  <th className="py-3.5 px-3 min-w-[220px] max-w-[300px]">Routed Authority</th>
+                  <th className="py-3.5 px-3 whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1">
+                      <span>SLA Deadline</span>
+                      <InfoTip
+                        label={CIVIC_TOOLTIPS.SLA.label}
+                        explanation={CIVIC_TOOLTIPS.SLA.explanation}
+                        align="right"
+                      />
+                    </span>
+                  </th>
                   <th className="py-3.5 px-3.5 text-right whitespace-nowrap">Status</th>
                 </tr>
               </thead>
@@ -1190,7 +1269,7 @@ export default function LedgerPage() {
                           }
                         }}
                         tabIndex={0}
-                        className={`group cursor-pointer hover:bg-slate-50 focus:outline-none focus:bg-[#FDF8EE]/60 transition-colors ${
+                        className={`group cursor-pointer hover:bg-slate-50 active:bg-slate-100/80 focus:outline-none focus:bg-[#FDF8EE]/60 transition-colors duration-150 ${
                           expanded ? 'bg-[#FDF8EE]/35' : ''
                         }`}
                       >
@@ -1260,16 +1339,25 @@ export default function LedgerPage() {
                               {c.severity}
                             </span>
                           </div>
+                          <div className="flex flex-wrap items-center gap-1 mt-1">
+                            <DetectionBadges
+                              source={c.detection_source}
+                              needsHumanReview={c.needs_human_review}
+                              isSampleData={c.is_sample_data}
+                              showSample
+                              compact
+                            />
+                          </div>
                           <div className="text-[10px] text-[#64748B] font-mono mt-0.5 tabular-nums whitespace-nowrap">
-                            {(c.confidence * 100).toFixed(0)}% AI conf.
+                            {formatAiConfidence(c)}
                           </div>
                         </td>
 
-                        <td className="py-3.5 px-2.5 align-top max-w-[180px]">
-                          <div className="font-medium text-xs text-[#1E293B] truncate" title={c.routed_authority}>
+                        <td className="py-3.5 px-3 align-top min-w-[220px] max-w-[320px]">
+                          <div className="font-medium text-xs text-[#1E293B] break-words leading-snug line-clamp-2">
                             {c.routed_authority}
                           </div>
-                          <div className="text-[10px] text-[#64748B] truncate mt-0.5" title={c.escalation_path}>
+                          <div className="text-[10px] text-[#64748B] break-words leading-snug mt-0.5 line-clamp-2">
                             {c.escalation_path}
                           </div>
                         </td>
@@ -1314,7 +1402,7 @@ export default function LedgerPage() {
                                 {expanded ? (
                                   <ChevronDown className="w-3.5 h-3.5 text-[#B48A3E]" />
                                 ) : (
-                                  <ChevronRight className="w-3.5 h-3.5" />
+                                  <ChevronRight className="w-3.5 h-3.5 rw-nudge" />
                                 )}
                               </button>
                             )}
@@ -1335,66 +1423,91 @@ export default function LedgerPage() {
               </tbody>
             </table>
           </div>
-        </div>
+        </motion.div>
       )}
 
       {/* ================= TAB 2: ALL ROADS (MASTER CORRIDOR REGISTRY) ================= */}
       {activeTab === 'roads' && (
-        <div className="bg-white rounded-xl border border-[#E2E8F0] overflow-hidden shadow-sm">
+        <motion.div
+          key="ledger-tab-roads"
+          variants={stepSwapVariants}
+          initial="initial"
+          animate="animate"
+          className="bg-white rounded-xl border border-[#E2E8F0] overflow-hidden shadow-sm"
+        >
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-[#FAF9F6] text-[#64748B] font-bold uppercase tracking-wider text-[10px] border-b border-[#E2E8F0]">
                 <tr>
                   <th
-                    className="py-3 px-3.5 cursor-pointer select-none hover:text-[#0F2342]"
+                    className="py-3 px-3.5 cursor-pointer select-none hover:text-[#0F2342] min-w-[230px]"
                     onClick={() => toggleRoadSort('name', 'asc')}
                   >
                     Road &amp; Class
                     <SortIndicator active={roadSort.key === 'name'} dir={roadSort.dir} />
                   </th>
                   <th
-                    className="py-3 px-2.5 cursor-pointer select-none hover:text-[#0F2342] whitespace-nowrap"
+                    className="py-3 px-3 cursor-pointer select-none hover:text-[#0F2342] min-w-[140px] max-w-[200px]"
                     onClick={() => toggleRoadSort('length', 'desc')}
                   >
-                    Div / km
+                    Division / km
                     <SortIndicator active={roadSort.key === 'length'} dir={roadSort.dir} />
                   </th>
                   <th
-                    className="py-3 px-2.5 cursor-pointer select-none hover:text-[#0F2342] whitespace-nowrap"
+                    className="py-3 px-3 cursor-pointer select-none hover:text-[#0F2342] whitespace-nowrap"
                     onClick={() => toggleRoadSort('rhi', 'asc')}
                   >
-                    RHI
-                    <SortIndicator active={roadSort.key === 'rhi'} dir={roadSort.dir} />
+                    <span className="inline-flex items-center gap-1">
+                      <span>RHI</span>
+                      <InfoTip
+                        label={CIVIC_TOOLTIPS.RHI.label}
+                        explanation={CIVIC_TOOLTIPS.RHI.explanation}
+                      />
+                      <SortIndicator active={roadSort.key === 'rhi'} dir={roadSort.dir} />
+                    </span>
                   </th>
                   <th
-                    className="py-3 px-2.5 cursor-pointer select-none hover:text-[#0F2342] whitespace-nowrap"
+                    className="py-3 px-3 cursor-pointer select-none hover:text-[#0F2342] whitespace-nowrap"
                     onClick={() => toggleRoadSort('dlp', 'asc')}
                   >
-                    DLP
-                    <SortIndicator active={roadSort.key === 'dlp'} dir={roadSort.dir} />
+                    <span className="inline-flex items-center gap-1">
+                      <span>DLP</span>
+                      <InfoTip
+                        label={CIVIC_TOOLTIPS.DLP.label}
+                        explanation={CIVIC_TOOLTIPS.DLP.explanation}
+                      />
+                      <SortIndicator active={roadSort.key === 'dlp'} dir={roadSort.dir} />
+                    </span>
                   </th>
                   <th
-                    className="py-3 px-2.5 cursor-pointer select-none hover:text-[#0F2342]"
+                    className="py-3 px-3 cursor-pointer select-none hover:text-[#0F2342] min-w-[180px]"
                     onClick={() => toggleRoadSort('contractor', 'asc')}
                   >
                     Contractor
                     <SortIndicator active={roadSort.key === 'contractor'} dir={roadSort.dir} />
                   </th>
                   <th
-                    className="py-3 px-2.5 cursor-pointer select-none hover:text-[#0F2342] whitespace-nowrap"
+                    className="py-3 px-3 cursor-pointer select-none hover:text-[#0F2342] whitespace-nowrap"
                     onClick={() => toggleRoadSort('budget', 'desc')}
                   >
                     Budget
                     <SortIndicator active={roadSort.key === 'budget'} dir={roadSort.dir} />
                   </th>
                   <th
-                    className="py-3 px-2 cursor-pointer select-none hover:text-[#0F2342] text-center whitespace-nowrap"
+                    className="py-3 px-2.5 cursor-pointer select-none hover:text-[#0F2342] text-center whitespace-nowrap"
                     onClick={() => toggleRoadSort('complaints', 'desc')}
                   >
-                    SLA
-                    <SortIndicator active={roadSort.key === 'complaints'} dir={roadSort.dir} />
+                    <span className="inline-flex items-center gap-1">
+                      <span>SLA</span>
+                      <InfoTip
+                        label={CIVIC_TOOLTIPS.SLA.label}
+                        explanation={CIVIC_TOOLTIPS.SLA.explanation}
+                        align="right"
+                      />
+                      <SortIndicator active={roadSort.key === 'complaints'} dir={roadSort.dir} />
+                    </span>
                   </th>
-                  <th className="py-3 px-3 text-right whitespace-nowrap">Map</th>
+                  <th className="py-3 px-3.5 text-right whitespace-nowrap">Map</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E2E8F0]">
@@ -1438,7 +1551,7 @@ export default function LedgerPage() {
                           }
                         }}
                         tabIndex={0}
-                        className={`group cursor-pointer hover:bg-slate-50 focus:outline-none focus:bg-[#FDF8EE]/60 transition-colors ${
+                        className={`group cursor-pointer hover:bg-slate-50 active:bg-slate-100/80 focus:outline-none focus:bg-[#FDF8EE]/60 transition-colors duration-150 ${
                           expanded ? 'bg-[#FDF8EE]/35' : ''
                         }`}
                       >
@@ -1467,12 +1580,12 @@ export default function LedgerPage() {
                           </div>
                         </td>
 
-                        {/* Division & Length */}
-                        <td className="py-3 px-2.5 align-top whitespace-nowrap">
-                          <div className="text-xs text-[#1E293B] font-medium truncate max-w-[100px]" title={r.bbmp_division}>
+                        {/* Division & Length (wraps cleanly up to 2 lines, zero hover-only truncation) */}
+                        <td className="py-3 px-3 align-top min-w-[140px] max-w-[200px]">
+                          <div className="text-xs text-[#1E293B] font-medium leading-snug break-words line-clamp-2">
                             {r.bbmp_division || '—'}
                           </div>
-                          <div className="text-[10px] font-mono text-[#64748B] mt-0.5 tabular-nums">
+                          <div className="text-[10px] font-mono text-[#64748B] mt-0.5 tabular-nums whitespace-nowrap">
                             {r.length_km ? `${Number(r.length_km).toFixed(2)} km` : '—'}
                           </div>
                         </td>
@@ -1485,7 +1598,7 @@ export default function LedgerPage() {
                           </div>
                           <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
                             <div
-                              className={`h-full rounded-full ${tone.bar}`}
+                              className={`h-full rounded-full transition-all duration-500 ease-out ${tone.bar}`}
                               style={{ width: `${Math.min(100, Math.max(0, rhi))}%` }}
                             />
                           </div>
@@ -1509,12 +1622,11 @@ export default function LedgerPage() {
                         </td>
 
                         {/* Assigned Contractor */}
-                        <td className="py-3 px-2.5 align-top max-w-[140px]">
+                        <td className="py-3 px-3 align-top min-w-[160px] max-w-[230px]">
                           <Link
                             to={contractorPath(r.contractor_name)}
                             onClick={(e) => e.stopPropagation()}
-                            className="text-xs font-medium text-[#0F2342] hover:text-[#B48A3E] hover:underline truncate block transition-colors"
-                            title={r.contractor_name}
+                            className="text-xs font-medium text-[#0F2342] hover:text-[#B48A3E] hover:underline leading-snug line-clamp-2 block transition-colors"
                           >
                             {r.contractor_name}
                           </Link>
@@ -1565,7 +1677,7 @@ export default function LedgerPage() {
                                 {expanded ? (
                                   <ChevronDown className="w-3.5 h-3.5 text-[#B48A3E]" />
                                 ) : (
-                                  <ChevronRight className="w-3.5 h-3.5" />
+                                  <ChevronRight className="w-3.5 h-3.5 rw-nudge" />
                                 )}
                               </button>
                             )}
@@ -1634,57 +1746,82 @@ export default function LedgerPage() {
               </button>
             </div>
           </div>
-        </div>
+        </motion.div>
       )}
 
       {/* ================= TAB 3: CONTRACTORS (ACCOUNTABILITY SCORECARD) ================= */}
       {activeTab === 'contractors' && (
-        <div className="bg-white rounded-xl border border-[#E2E8F0] overflow-hidden shadow-sm">
+        <motion.div
+          key="ledger-tab-contractors"
+          variants={stepSwapVariants}
+          initial="initial"
+          animate="animate"
+          className="bg-white rounded-xl border border-[#E2E8F0] overflow-hidden shadow-sm"
+        >
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-[#FAF9F6] text-[#64748B] font-bold uppercase tracking-wider text-[10px] border-b border-[#E2E8F0]">
                 <tr>
                   <th
-                    className="py-3 px-3.5 cursor-pointer select-none hover:text-[#0F2342]"
+                    className="py-3 px-3.5 cursor-pointer select-none hover:text-[#0F2342] min-w-[220px]"
                     onClick={() => toggleContractorSort('name', 'asc')}
                   >
                     Contractor &amp; Divisions
                     <SortIndicator active={contractorSort.key === 'name'} dir={contractorSort.dir} />
                   </th>
                   <th
-                    className="py-3 px-2.5 cursor-pointer select-none hover:text-[#0F2342] whitespace-nowrap"
+                    className="py-3 px-3 cursor-pointer select-none hover:text-[#0F2342] whitespace-nowrap"
                     onClick={() => toggleContractorSort('stretches', 'desc')}
                   >
                     Stretches
                     <SortIndicator active={contractorSort.key === 'stretches'} dir={contractorSort.dir} />
                   </th>
                   <th
-                    className="py-3 px-2.5 cursor-pointer select-none hover:text-[#0F2342] whitespace-nowrap"
+                    className="py-3 px-3 cursor-pointer select-none hover:text-[#0F2342] whitespace-nowrap"
                     onClick={() => toggleContractorSort('rhi', 'asc')}
                   >
-                    Avg RHI
-                    <SortIndicator active={contractorSort.key === 'rhi'} dir={contractorSort.dir} />
+                    <span className="inline-flex items-center gap-1">
+                      <span>Avg RHI</span>
+                      <InfoTip
+                        label={CIVIC_TOOLTIPS.RHI.label}
+                        explanation={CIVIC_TOOLTIPS.RHI.explanation}
+                      />
+                      <SortIndicator active={contractorSort.key === 'rhi'} dir={contractorSort.dir} />
+                    </span>
                   </th>
                   <th
-                    className="py-3 px-2.5 cursor-pointer select-none hover:text-[#0F2342] whitespace-nowrap"
+                    className="py-3 px-3 cursor-pointer select-none hover:text-[#0F2342] whitespace-nowrap"
                     onClick={() => toggleContractorSort('budget', 'desc')}
                   >
                     Contract Value
                     <SortIndicator active={contractorSort.key === 'budget'} dir={contractorSort.dir} />
                   </th>
                   <th
-                    className="py-3 px-2.5 cursor-pointer select-none hover:text-[#0F2342] whitespace-nowrap"
+                    className="py-3 px-3 cursor-pointer select-none hover:text-[#0F2342] whitespace-nowrap"
                     onClick={() => toggleContractorSort('overdue', 'desc')}
                   >
-                    SLAs
-                    <SortIndicator active={contractorSort.key === 'overdue'} dir={contractorSort.dir} />
+                    <span className="inline-flex items-center gap-1">
+                      <span>SLAs</span>
+                      <InfoTip
+                        label={CIVIC_TOOLTIPS.SLA.label}
+                        explanation={CIVIC_TOOLTIPS.SLA.explanation}
+                      />
+                      <SortIndicator active={contractorSort.key === 'overdue'} dir={contractorSort.dir} />
+                    </span>
                   </th>
                   <th
-                    className="py-3 px-2 cursor-pointer select-none hover:text-[#0F2342] text-center whitespace-nowrap"
+                    className="py-3 px-2.5 cursor-pointer select-none hover:text-[#0F2342] text-center whitespace-nowrap"
                     onClick={() => toggleContractorSort('breaches', 'desc')}
                   >
-                    DLP
-                    <SortIndicator active={contractorSort.key === 'breaches'} dir={contractorSort.dir} />
+                    <span className="inline-flex items-center gap-1">
+                      <span>DLP</span>
+                      <InfoTip
+                        label={CIVIC_TOOLTIPS.DLP.label}
+                        explanation={CIVIC_TOOLTIPS.DLP.explanation}
+                        align="right"
+                      />
+                      <SortIndicator active={contractorSort.key === 'breaches'} dir={contractorSort.dir} />
+                    </span>
                   </th>
                   <th
                     className="py-3 px-3.5 cursor-pointer select-none hover:text-[#0F2342] text-right whitespace-nowrap"
@@ -1738,22 +1875,16 @@ export default function LedgerPage() {
                           }
                         }}
                         tabIndex={0}
-                        className={`group cursor-pointer hover:bg-slate-50 focus:outline-none focus:bg-[#FDF8EE]/60 transition-colors ${
+                        className={`group cursor-pointer hover:bg-slate-50 active:bg-slate-100/80 focus:outline-none focus:bg-[#FDF8EE]/60 transition-colors duration-150 ${
                           expanded ? 'bg-[#FDF8EE]/35' : ''
                         }`}
                       >
-                        {/* Contractor Name + Divisions */}
-                        <td className="py-3.5 px-3.5 align-top max-w-[205px]">
-                          <div
-                            className="font-semibold text-xs text-[#0F2342] group-hover:text-[#B48A3E] truncate transition-colors"
-                            title={c.name}
-                          >
+                        {/* Contractor Name + Divisions (wraps cleanly up to 2 lines) */}
+                        <td className="py-3.5 px-3.5 align-top min-w-[220px] max-w-[300px]">
+                          <div className="font-semibold text-xs text-[#0F2342] group-hover:text-[#B48A3E] leading-snug line-clamp-2 transition-colors">
                             {c.name}
                           </div>
-                          <div
-                            className="text-[10px] text-[#64748B] mt-0.5 truncate"
-                            title={(c.divisions || []).join(', ')}
-                          >
+                          <div className="text-[10px] text-[#64748B] mt-0.5 leading-snug line-clamp-2 break-words">
                             {divPreview}
                           </div>
                         </td>
@@ -1778,7 +1909,7 @@ export default function LedgerPage() {
                           </div>
                           <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
                             <div
-                              className={`h-full rounded-full ${tone.bar}`}
+                              className={`h-full rounded-full transition-all duration-500 ease-out ${tone.bar}`}
                               style={{ width: `${Math.min(100, Math.max(0, c.avg_rhi || 0))}%` }}
                             />
                           </div>
@@ -1868,7 +1999,7 @@ export default function LedgerPage() {
                                 {expanded ? (
                                   <ChevronDown className="w-3.5 h-3.5 text-[#B48A3E]" />
                                 ) : (
-                                  <ChevronRight className="w-3.5 h-3.5" />
+                                  <ChevronRight className="w-3.5 h-3.5 rw-nudge" />
                                 )}
                               </button>
                             )}
@@ -1894,17 +2025,15 @@ export default function LedgerPage() {
               </tbody>
             </table>
           </div>
-        </div>
+        </motion.div>
       )}
 
       {/* Clean Centered Evidence & Audit Modal */}
-      {selectedComplaint && (
-        <EvidenceModal
-          complaint={selectedComplaint}
-          onClose={() => setSelectedComplaint(null)}
-          onStatusUpdated={refreshData}
-        />
-      )}
+      <EvidenceModal
+        complaint={selectedComplaint}
+        onClose={() => setSelectedComplaint(null)}
+        onStatusUpdated={refreshData}
+      />
     </div>
   );
 }

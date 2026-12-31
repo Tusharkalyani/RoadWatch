@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
   ArrowRight,
@@ -20,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useRoadWatch } from '../context/RoadWatchContext';
 import Breadcrumbs from '../components/Breadcrumbs';
+import { backdropVariants, modalVariants } from '../utils/motion';
 import {
   DLP_STATUS_BADGES,
   SEVERITY_BADGES,
@@ -31,6 +33,7 @@ import {
   getRoadBadgeStyle,
   getSlaInfo,
   isActiveStatus,
+  isDemoContact,
   slugify,
 } from '../utils/navigation';
 
@@ -102,7 +105,7 @@ export default function RoadProfilePage() {
 
   if (loading) {
     return (
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 animate-pulse">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 animate-pulse">
         <div className="h-3.5 w-64 bg-slate-200 rounded" />
         <div className="space-y-3 pb-6 border-b border-[#E2E8F0]">
           <div className="h-5 w-40 bg-slate-200 rounded" />
@@ -231,7 +234,7 @@ export default function RoadProfilePage() {
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 animate-fade-in">
+    <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
       <Breadcrumbs
         items={[
           { label: 'Portal', to: '/' },
@@ -654,7 +657,7 @@ export default function RoadProfilePage() {
                         </div>
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-[#64748B] tabular-nums">
                           {c.routed_authority && (
-                            <span className="font-sans truncate max-w-[260px]">
+                            <span className="font-sans break-words leading-snug">
                               {c.routed_authority}
                             </span>
                           )}
@@ -741,15 +744,21 @@ export default function RoadProfilePage() {
                         <span className="text-[#64748B] text-[10px] block font-medium">{eng.role}</span>
                         <span className="font-semibold text-[#0F2342]">{eng.name}</span>
                       </div>
-                      {eng.phone && (
-                        <a
-                          href={`tel:${eng.phone}`}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white text-[#B48A3E] hover:text-[#0F2342] border border-[#E2E8F0] font-mono text-[11px]"
-                        >
-                          <Phone className="w-3 h-3" />
-                          <span>{eng.phone}</span>
-                        </a>
-                      )}
+                      {eng.phone &&
+                        (isDemoContact(eng.phone) ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white text-[#64748B] border border-[#E2E8F0] font-mono text-[10px] break-words">
+                            <Phone className="w-3 h-3 text-[#B48A3E] shrink-0" />
+                            <span>{eng.phone}</span>
+                          </span>
+                        ) : (
+                          <a
+                            href={`tel:${eng.phone}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white text-[#B48A3E] hover:text-[#0F2342] border border-[#E2E8F0] font-mono text-[11px]"
+                          >
+                            <Phone className="w-3 h-3" />
+                            <span>{eng.phone}</span>
+                          </a>
+                        ))}
                     </div>
                   ))}
               </div>
@@ -799,77 +808,89 @@ export default function RoadProfilePage() {
       </div>
 
       {/* Bulk Stretch Repair Confirmation Modal */}
-      {repairModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0F2342]/60 backdrop-blur-sm animate-fade-in"
-          onClick={() => setRepairModalOpen(false)}
-        >
-          <form
-            onSubmit={handleConfirmBulkRepair}
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-xl border border-[#E2E8F0] shadow-2xl max-w-md w-full overflow-hidden"
+      <AnimatePresence>
+        {repairModalOpen && (
+          <motion.div
+            key="repair-modal-backdrop"
+            variants={backdropVariants}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/20 backdrop-blur-[1px]"
+            onClick={() => setRepairModalOpen(false)}
           >
-            <div className="px-5 py-4 bg-[#0F2342] text-white border-b border-[#1E3A5F]">
-              <h3 className="text-base font-serif font-bold">
-                Mark Stretch Repaired
-              </h3>
-              <p className="text-[11px] text-slate-300 mt-0.5">
-                {road.name} — resolves all {activeComplaints.length} active complaint
-                {activeComplaints.length === 1 ? '' : 's'} and restores RHI toward {road.base_rhi ?? 100}/100.
-              </p>
-            </div>
-            <div className="p-5 space-y-4 bg-[#FAF9F6]">
-              <div className="space-y-1">
-                <label className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] block">
-                  Repair Notes (Optional)
-                </label>
-                <textarea
-                  rows={3}
-                  value={repairNotes}
-                  onChange={(e) => setRepairNotes(e.target.value)}
-                  placeholder="e.g., Full-width milling & resurfacing completed across affected chainage."
-                  className="w-full bg-white border border-[#CBD5E1] rounded-lg px-3 py-2 text-xs text-[#0F2342] focus:outline-none focus:border-[#0F2342]"
-                />
+            <motion.form
+              key="repair-modal-dialog"
+              variants={modalVariants}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              onSubmit={handleConfirmBulkRepair}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-xl border border-[#E2E8F0] shadow-2xl max-w-md w-full overflow-hidden"
+            >
+              <div className="px-5 py-4 bg-[#0F2342] text-white border-b border-[#1E3A5F]">
+                <h3 className="text-base font-serif font-bold">
+                  Mark Stretch Repaired
+                </h3>
+                <p className="text-[11px] text-slate-300 mt-0.5">
+                  {road.name} — resolves all {activeComplaints.length} active complaint
+                  {activeComplaints.length === 1 ? '' : 's'} and restores RHI toward {road.base_rhi ?? 100}/100.
+                </p>
               </div>
-              <div className="space-y-1">
-                <label className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] block">
-                  Total Repair Spend (₹ Cr, Optional)
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={repairCostCr}
-                  onChange={(e) => setRepairCostCr(e.target.value)}
-                  placeholder="0.00"
-                  className="w-full bg-white border border-[#CBD5E1] rounded-lg px-3 py-2 text-xs font-mono text-[#0F2342] focus:outline-none focus:border-[#0F2342] tabular-nums"
-                />
+              <div className="p-5 space-y-4 bg-[#FAF9F6]">
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] block">
+                    Repair Notes (Optional)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={repairNotes}
+                    onChange={(e) => setRepairNotes(e.target.value)}
+                    placeholder="e.g., Full-width milling & resurfacing completed across affected chainage."
+                    className="w-full bg-white border border-[#CBD5E1] rounded-lg px-3 py-2 text-xs text-[#0F2342] focus:outline-none focus:border-[#0F2342]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] block">
+                    Total Repair Spend (₹ Cr, Optional)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={repairCostCr}
+                    onChange={(e) => setRepairCostCr(e.target.value)}
+                    placeholder="0.00"
+                    className="w-full bg-white border border-[#CBD5E1] rounded-lg px-3 py-2 text-xs font-mono text-[#0F2342] focus:outline-none focus:border-[#0F2342] tabular-nums"
+                  />
+                </div>
               </div>
-            </div>
-            <div className="px-5 py-3.5 bg-white border-t border-[#E2E8F0] flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setRepairModalOpen(false)}
-                className="px-3.5 py-2 rounded-lg text-xs font-semibold text-[#64748B] hover:text-[#0F2342]"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={isPending}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#107548] hover:bg-[#0D603B] text-white text-xs font-bold uppercase tracking-wider disabled:opacity-50 cursor-pointer"
-              >
-                {isPending ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                )}
-                <span>Confirm Repair</span>
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+              <div className="px-5 py-3.5 bg-white border-t border-[#E2E8F0] flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRepairModalOpen(false)}
+                  className="px-3.5 py-2 rounded-lg text-xs font-semibold text-[#64748B] hover:text-[#0F2342]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isPending}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#107548] hover:bg-[#0D603B] text-white text-xs font-bold uppercase tracking-wider disabled:opacity-50 cursor-pointer"
+                >
+                  {isPending ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  )}
+                  <span>Confirm Repair</span>
+                </button>
+              </div>
+            </motion.form>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

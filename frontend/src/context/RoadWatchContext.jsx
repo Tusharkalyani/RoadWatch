@@ -77,10 +77,18 @@ function recomputeSummaryOptimistic(prevStats, nextRoads, nextComplaints) {
   let resolvedCount = 0;
   let criticalCount = 0;
   let overdueCount = 0;
+  let recent24hCount = 0;
   let aiVerifiedCount = 0;
+  const cutoff24hMs = Date.now() - 24 * 60 * 60 * 1000;
 
   for (const c of nextComplaints) {
-    if ((Number(c.confidence) || 0) > 0) aiVerifiedCount += 1;
+    if (c.created_at) {
+      const ts = new Date(c.created_at).getTime();
+      if (!Number.isNaN(ts) && ts >= cutoff24hMs) recent24hCount += 1;
+    }
+    const src = String(c.detection_source || 'AI-Detected').trim();
+    const aiConf = c.ai_confidence !== undefined ? c.ai_confidence : c.confidence;
+    if (src !== 'User-Reported' && (Number(aiConf) || 0) > 0) aiVerifiedCount += 1;
     const st = String(c.status || 'Open').trim();
     if (isResolvedStatus(st)) {
       resolvedCount += 1;
@@ -105,9 +113,23 @@ function recomputeSummaryOptimistic(prevStats, nextRoads, nextComplaints) {
   let dlpTracked = 0;
   let dlpActive = 0;
   let dlpBreach = 0;
+  let healthyStretches = 0;
+  let criticalStretches = 0;
+  let nhStretches = 0;
+  let shStretches = 0;
+  let municipalStretches = 0;
+  let totalKmAudited = 0;
 
   for (const r of nextRoads) {
-    rhiSum += Number(r.road_health_score) || 0;
+    const rhiVal = Number(r.road_health_score) || 0;
+    rhiSum += rhiVal;
+    if (rhiVal >= 50) healthyStretches += 1;
+    else criticalStretches += 1;
+    const rtype = String(r.road_type || '').trim().toUpperCase();
+    if (rtype === 'NH') nhStretches += 1;
+    else if (rtype === 'SH') shStretches += 1;
+    else municipalStretches += 1;
+    totalKmAudited += Number(r.length_km) || 0;
     sanctionedLakhs += Number(r.budget_sanctioned) || 0;
     releasedLakhs += Number(r.budget_released) || 0;
     spentLakhs += Number(r.budget_spent) || 0;
@@ -122,6 +144,8 @@ function recomputeSummaryOptimistic(prevStats, nextRoads, nextComplaints) {
   const rLakhs = Number(releasedLakhs.toFixed(2));
   const spLakhs = Number(spentLakhs.toFixed(2));
   const unLakhs = Number(unspentLakhs.toFixed(2));
+  const unutilizedLakhs = Number(Math.max(0, sLakhs - spLakhs).toFixed(2));
+  const unutilizedCr = Number((unutilizedLakhs / 100).toFixed(2));
   const utilPct = sLakhs > 0 ? Number(((spLakhs / sLakhs) * 100).toFixed(1)) : 0;
   const relUtilPct = rLakhs > 0 ? Number(((spLakhs / rLakhs) * 100).toFixed(1)) : 0;
 
@@ -129,6 +153,12 @@ function recomputeSummaryOptimistic(prevStats, nextRoads, nextComplaints) {
     ...(prevStats || {}),
     total_roads: totalRoads,
     total_stretches: totalRoads,
+    total_km_audited: Number(totalKmAudited.toFixed(1)),
+    healthy_stretches_count: healthyStretches,
+    critical_stretches_count: criticalStretches,
+    nh_stretches_count: nhStretches,
+    sh_stretches_count: shStretches,
+    municipal_stretches_count: municipalStretches,
     total_complaints: totalComplaints,
     open_complaints: activeCount,
     active_sla_complaints: activeCount,
@@ -139,6 +169,7 @@ function recomputeSummaryOptimistic(prevStats, nextRoads, nextComplaints) {
     reopened_complaints: reopenedCount,
     resolved_complaints: resolvedCount,
     resolved_complaints_count: resolvedCount,
+    recent_24h_complaints_count: recent24hCount,
     critical_alerts: criticalCount,
     critical_sla_count: criticalCount,
     overdue_sla_count: overdueCount,
@@ -151,16 +182,18 @@ function recomputeSummaryOptimistic(prevStats, nextRoads, nextComplaints) {
     total_sanctioned_cr: Number((sLakhs / 100).toFixed(2)),
     total_released_cr: Number((rLakhs / 100).toFixed(2)),
     total_spent_cr: Number((spLakhs / 100).toFixed(2)),
+    unutilized_cr: unutilizedCr,
     utilization_pct: utilPct,
     budget_summary: {
       sanctioned_lakhs: sLakhs,
       released_lakhs: rLakhs,
       spent_lakhs: spLakhs,
       unspent_lakhs: unLakhs,
-      unutilized_lakhs: Number(Math.max(0, sLakhs - spLakhs).toFixed(2)),
+      unutilized_lakhs: unutilizedLakhs,
       sanctioned_cr: Number((sLakhs / 100).toFixed(2)),
       released_cr: Number((rLakhs / 100).toFixed(2)),
       spent_cr: Number((spLakhs / 100).toFixed(2)),
+      unutilized_cr: unutilizedCr,
       utilization_pct: utilPct,
       released_utilization_pct: relUtilPct,
     },
@@ -182,6 +215,7 @@ export function RoadWatchProvider({ children }) {
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState(null);
   const [error, setError] = useState(null);
   const [pendingIds, setPendingIds] = useState(() => new Set());
   const [toasts, setToasts] = useState([]);
@@ -297,6 +331,7 @@ export function RoadWatchProvider({ children }) {
         setComplaints(nextComplaints);
         setStats(statsRes.data || null);
         setContractors(contractorsRes.data || []);
+        setLastSyncedAt(new Date());
 
         setSelectedRoad((prevSelected) => {
           if (!prevSelected) return null;
@@ -476,7 +511,17 @@ export function RoadWatchProvider({ children }) {
             road_type: targetRoad?.road_type || 'MDR',
             damage_type: payload.damage_type || payload.defect_type || 'Pothole',
             severity: payload.severity || 'High',
-            confidence: payload.confidence ?? 0.9,
+            confidence:
+              payload.detection_source === 'User-Reported'
+                ? 0
+                : payload.ai_confidence ?? payload.confidence ?? 0.9,
+            ai_confidence:
+              payload.detection_source === 'User-Reported'
+                ? null
+                : payload.ai_confidence ?? payload.confidence ?? null,
+            detection_source: payload.detection_source || 'User-Reported',
+            needs_human_review: Boolean(payload.needs_human_review),
+            is_sample_data: false,
             latitude: payload.latitude ?? payload.lat ?? 12.945,
             longitude: payload.longitude ?? payload.lng ?? 77.585,
             routed_authority: payload.agency || 'Pending Routing',
@@ -939,6 +984,7 @@ export function RoadWatchProvider({ children }) {
         summary: stats,
         loading,
         syncing,
+        lastSyncedAt,
         error,
         pendingIds,
         toasts,

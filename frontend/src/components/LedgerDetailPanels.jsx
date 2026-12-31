@@ -18,6 +18,7 @@ import {
   STATUS_BADGES,
   casePath,
   contractorPath,
+  formatAiConfidence,
   formatCrores,
   formatLakhs,
   getBudgetUtilizationPct,
@@ -25,9 +26,11 @@ import {
   getRoadBadgeStyle,
   getSlaInfo,
   isActiveStatus,
+  isDemoContact,
   roadPath,
 } from '../utils/navigation';
 import { FALLBACK_EVIDENCE_FRAME, resolveEvidenceUrl } from '../utils/imageFallback';
+import DetectionBadges from './DetectionBadges';
 
 /**
  * Full inline dossier for a single road stretch showing every backend column,
@@ -219,13 +222,20 @@ export function RoadFullDetailPanel({ road, onFocusMap }) {
                   </span>
                 </div>
                 {eng.phone ? (
-                  <a
-                    href={`tel:${eng.phone}`}
-                    className="inline-flex items-center gap-1 font-mono text-[10px] text-[#B48A3E] hover:text-[#0F2342] whitespace-nowrap shrink-0 tabular-nums"
-                  >
-                    <Phone className="w-3 h-3" />
-                    <span>{eng.phone}</span>
-                  </a>
+                  isDemoContact(eng.phone) ? (
+                    <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[#64748B] break-words shrink-0 tabular-nums">
+                      <Phone className="w-3 h-3 text-[#B48A3E] shrink-0" />
+                      <span>{eng.phone}</span>
+                    </span>
+                  ) : (
+                    <a
+                      href={`tel:${eng.phone}`}
+                      className="inline-flex items-center gap-1 font-mono text-[10px] text-[#B48A3E] hover:text-[#0F2342] whitespace-nowrap shrink-0 tabular-nums"
+                    >
+                      <Phone className="w-3 h-3" />
+                      <span>{eng.phone}</span>
+                    </a>
+                  )
                 ) : (
                   <span className="text-[10px] font-mono text-[#94A3B8]">—</span>
                 )}
@@ -596,6 +606,13 @@ export function EscalationFullDetailPanel({ complaint, linkedRoad }) {
               <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${STATUS_BADGES[complaint.status] || STATUS_BADGES.Open}`}>
                 {complaint.status}
               </span>
+              <DetectionBadges
+                source={complaint.detection_source}
+                needsHumanReview={complaint.needs_human_review}
+                isSampleData={complaint.is_sample_data}
+                showSample
+                compact
+              />
             </div>
             <div className="text-[11px] text-[#64748B] mt-1">
               Road:{' '}
@@ -631,7 +648,7 @@ export function EscalationFullDetailPanel({ complaint, linkedRoad }) {
             <span className="font-semibold text-[#0F2342]">
               {complaint.damage_type}{' '}
               <span className="font-mono text-[#64748B] tabular-nums">
-                ({(Number(complaint.confidence || 0) * 100).toFixed(1)}%)
+                ({formatAiConfidence(complaint)})
               </span>
             </span>
           </div>

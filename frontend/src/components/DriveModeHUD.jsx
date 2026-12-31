@@ -1,5 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
   ArrowRight,
@@ -16,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { casePath } from '../utils/navigation';
+import { hudSlideVariants, stepSwapVariants } from '../utils/motion';
 
 const DRIVE_SEVERITY_PILLS = {
   Critical: 'bg-rose-600/25 text-rose-100 border-rose-400/60',
@@ -39,6 +41,7 @@ function formatCountdown(meters) {
 }
 
 export default function DriveModeHUD({
+  open = true,
   driveMode, // 'simulate' | 'gps'
   hasActiveRoute,
   isFreeDrive,
@@ -81,12 +84,29 @@ export default function DriveModeHUD({
   const statusBadgeText =
     driveMode === 'gps' ? 'Live GPS' : `Simulated ${speedMultiplier}x`;
 
+  const bannerKey = activeWarning
+    ? `warn-${activeWarning.ticket_id}`
+    : isComplete && !isFreeDrive && driveMode === 'simulate'
+    ? 'arrived'
+    : nextHazard
+    ? `next-${nextHazard.ticket_id}`
+    : isFreeDrive
+    ? `free-${gpsStatus}`
+    : 'clear';
+
   return (
-    <div
-      role="region"
-      aria-label="Live Drive-Mode HUD"
-      className="absolute top-3 left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[min(780px,calc(100%-2rem))] z-30 pointer-events-none animate-fade-in"
-    >
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          key="drive-mode-hud"
+          variants={hudSlideVariants}
+          initial="initial"
+          animate="animate"
+          exit="exit"
+          role="region"
+          aria-label="Live Drive-Mode HUD"
+          className="absolute top-3 left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[min(780px,calc(100%-2rem))] z-30 pointer-events-none"
+        >
       <div
         className={`pointer-events-auto rounded-xl bg-[#0F2342]/96 backdrop-blur-md text-white border shadow-[0_18px_40px_-10px_rgba(15,35,66,0.48)] overflow-hidden transition-colors ${
           isCriticalWarning
@@ -107,87 +127,98 @@ export default function DriveModeHUD({
           }`}
         >
           <div className="min-w-0 flex items-center gap-2.5 flex-1">
-            {activeWarning ? (
-              <>
-                <span
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-wider shrink-0 ${warningPillClass}`}
-                >
-                  <AlertTriangle className="w-3 h-3 shrink-0" />
-                  {activeWarning.severity}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-baseline gap-2 flex-wrap">
-                    <span className="font-serif font-bold text-sm sm:text-[15px] text-white leading-tight truncate">
-                      {activeWarning.defect_type}
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={bannerKey}
+                variants={stepSwapVariants}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                className="min-w-0 flex items-center gap-2.5 flex-1"
+              >
+                {activeWarning ? (
+                  <>
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-wider shrink-0 ${warningPillClass}`}
+                    >
+                      <AlertTriangle className="w-3 h-3 shrink-0" />
+                      {activeWarning.severity}
                     </span>
-                    <span className="font-mono text-xs sm:text-sm font-bold text-[#FDE68A] tabular-nums whitespace-nowrap">
-                      {formatCountdown(activeWarning.remainingM)} ahead
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-baseline gap-2 flex-wrap">
+                        <span className="font-serif font-bold text-sm sm:text-[15px] text-white leading-tight truncate">
+                          {activeWarning.defect_type}
+                        </span>
+                        <span className="font-mono text-xs sm:text-sm font-bold text-[#FDE68A] tabular-nums whitespace-nowrap">
+                          {formatCountdown(activeWarning.remainingM)} ahead
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-300 truncate">
+                        {activeWarning.road_name || 'Active corridor'}
+                      </div>
+                    </div>
+                  </>
+                ) : isComplete && !isFreeDrive && driveMode === 'simulate' ? (
+                  <>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-emerald-400/50 bg-emerald-500/20 text-emerald-100 text-[10px] font-bold uppercase tracking-wider shrink-0">
+                      <CheckCircle2 className="w-3 h-3" />
+                      Arrived
                     </span>
-                  </div>
-                  <div className="text-[11px] text-slate-300 truncate">
-                    {activeWarning.road_name || 'Active corridor'}
-                  </div>
-                </div>
-              </>
-            ) : isComplete && !isFreeDrive && driveMode === 'simulate' ? (
-              <>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-emerald-400/50 bg-emerald-500/20 text-emerald-100 text-[10px] font-bold uppercase tracking-wider shrink-0">
-                  <CheckCircle2 className="w-3 h-3" />
-                  Arrived
-                </span>
-                <div className="min-w-0">
-                  <div className="font-serif font-bold text-sm text-white leading-tight truncate">
-                    Destination reached · Route audit complete
-                  </div>
-                  <div className="text-[11px] text-slate-300 truncate">
-                    {routeLabel || 'Planned corridor'} ({formatKm(totalM)})
-                  </div>
-                </div>
-              </>
-            ) : nextHazard ? (
-              <>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-[#B48A3E]/50 bg-[#B48A3E]/15 text-[#FDE68A] text-[10px] font-bold uppercase tracking-wider shrink-0">
-                  <Navigation className="w-3 h-3" />
-                  Next
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-baseline gap-2 flex-wrap">
-                    <span className="text-xs sm:text-sm font-semibold text-white truncate">
-                      {nextHazard.defect_type}
+                    <div className="min-w-0">
+                      <div className="font-serif font-bold text-sm text-white leading-tight truncate">
+                        Destination reached · Route audit complete
+                      </div>
+                      <div className="text-[11px] text-slate-300 truncate">
+                        {routeLabel || 'Planned corridor'} ({formatKm(totalM)})
+                      </div>
+                    </div>
+                  </>
+                ) : nextHazard ? (
+                  <>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-[#B48A3E]/50 bg-[#B48A3E]/15 text-[#FDE68A] text-[10px] font-bold uppercase tracking-wider shrink-0">
+                      <Navigation className="w-3 h-3" />
+                      Next
                     </span>
-                    <span className="font-mono text-xs text-slate-200 tabular-nums whitespace-nowrap">
-                      {formatCountdown(nextHazard.remainingM)} ahead
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-baseline gap-2 flex-wrap">
+                        <span className="text-xs sm:text-sm font-semibold text-white truncate">
+                          {nextHazard.defect_type}
+                        </span>
+                        <span className="font-mono text-xs text-slate-200 tabular-nums whitespace-nowrap">
+                          {formatCountdown(nextHazard.remainingM)} ahead
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-slate-300 truncate">
+                        {nextHazard.severity} · {nextHazard.road_name}
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-emerald-400/40 bg-emerald-500/15 text-emerald-100 text-[10px] font-bold uppercase tracking-wider shrink-0">
+                      <Radar className="w-3 h-3" />
+                      {isFreeDrive ? 'Free-Drive' : 'Clear'}
                     </span>
-                  </div>
-                  <div className="text-[10px] text-slate-300 truncate">
-                    {nextHazard.severity} · {nextHazard.road_name}
-                  </div>
-                </div>
-              </>
-            ) : (
-              <>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-emerald-400/40 bg-emerald-500/15 text-emerald-100 text-[10px] font-bold uppercase tracking-wider shrink-0">
-                  <Radar className="w-3 h-3" />
-                  {isFreeDrive ? 'Free-Drive' : 'Clear'}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs sm:text-sm font-semibold text-white truncate">
-                    {isFreeDrive
-                      ? gpsStatus === 'locating'
-                        ? 'Acquiring live GPS fix…'
-                        : nearbyCount > 0
-                        ? `${nearbyCount} active defect${nearbyCount === 1 ? '' : 's'} within 250 m`
-                        : 'Scanning 250 m radius · Clear road ahead'
-                      : 'Clear corridor ahead — monitoring 120 m alert zone'}
-                  </div>
-                  <div className="text-[10px] text-slate-300 truncate">
-                    {isFreeDrive
-                      ? 'Polling /api/hazards/nearby as coordinates move'
-                      : routeLabel || 'Active smooth route'}
-                  </div>
-                </div>
-              </>
-            )}
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs sm:text-sm font-semibold text-white truncate">
+                        {isFreeDrive
+                          ? gpsStatus === 'locating'
+                            ? 'Acquiring live GPS fix…'
+                            : nearbyCount > 0
+                            ? `${nearbyCount} active defect${nearbyCount === 1 ? '' : 's'} within 250 m`
+                            : 'Scanning 250 m radius · Clear road ahead'
+                          : 'Clear corridor ahead — monitoring 120 m alert zone'}
+                      </div>
+                      <div className="text-[10px] text-slate-300 truncate">
+                        {isFreeDrive
+                          ? 'Polling /api/hazards/nearby as coordinates move'
+                          : routeLabel || 'Active smooth route'}
+                      </div>
+                    </div>
+                  </>
+                )}
+              </motion.div>
+            </AnimatePresence>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
@@ -426,6 +457,8 @@ export default function DriveModeHUD({
           </div>
         </div>
       </div>
-    </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

@@ -11,10 +11,13 @@ import {
   useMapEvents,
 } from 'react-leaflet';
 import { useNavigate } from 'react-router-dom';
+import { motion } from 'framer-motion';
 import { ArrowRight, Clock, Layers, MapPin, Radar, Route, ShieldAlert } from 'lucide-react';
 import L from 'leaflet';
 import { FALLBACK_EVIDENCE_FRAME, resolveEvidenceUrl } from '../utils/imageFallback';
+import DetectionBadges from './DetectionBadges';
 import { SEVERITY_BADGES, casePath, getSlaInfo, isActiveStatus, roadPath } from '../utils/navigation';
+import { tabIndicatorTransition } from '../utils/motion';
 
 // Fix default Leaflet icon paths
 delete L.Icon.Default.prototype._getIconUrl;
@@ -368,9 +371,9 @@ function MapRecenter({ region, skip }) {
   useEffect(() => {
     if (skip) return;
     if (region === 'BLR') {
-      map.flyTo([12.945, 77.585], 12, { duration: 1.2 });
+      map.flyTo([12.945, 77.585], 12, { duration: 0.65 });
     } else {
-      map.flyTo([23.0775, 76.8513], 13, { duration: 1.2 });
+      map.flyTo([23.0775, 76.8513], 13, { duration: 0.65 });
     }
   }, [region, skip, map]);
   return null;
@@ -394,7 +397,7 @@ function FitRouteBounds({ routeResult, panelExpanded, startPoint, endPoint, disa
       paddingTopLeft: [panelExpanded && isDesktop ? 395 : 44, 52],
       paddingBottomRight: [56, 78],
       maxZoom: 16,
-      duration: 0.9,
+      duration: 0.65,
     });
   }, [routeResult, panelExpanded, disabled, map]);
   return null;
@@ -468,13 +471,13 @@ function FocusSelectedRoad({ selectedRoad, disabled }) {
     const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 640;
     const bounds = L.latLngBounds(coords);
     if (coords.length === 1 || bounds.getNorthEast().equals(bounds.getSouthWest())) {
-      map.flyTo(coords[0], 15, { duration: 0.75 });
+      map.flyTo(coords[0], 15, { duration: 0.65 });
     } else {
       map.flyToBounds(bounds, {
         paddingTopLeft: [48, 56],
         paddingBottomRight: [isDesktop ? 510 : 48, 84],
         maxZoom: 16,
-        duration: 0.75,
+        duration: 0.65,
       });
     }
   }, [selectedRoad, disabled, map]);
@@ -913,9 +916,16 @@ export default function MapView({
                     <div className="font-serif font-bold text-[15px] text-[#0F2342] leading-snug">
                       {c.damage_type}
                     </div>
-                    <div className="text-[11px] text-[#64748B] flex items-center gap-1 mt-0.5 truncate">
+                    <div className="flex flex-wrap items-center gap-1 mt-1">
+                      <DetectionBadges
+                        source={c.detection_source}
+                        needsHumanReview={c.needs_human_review}
+                        compact
+                      />
+                    </div>
+                    <div className="text-[11px] text-[#64748B] flex items-center gap-1 mt-1">
                       <MapPin className="w-3 h-3 text-[#B48A3E] shrink-0" />
-                      <span className="truncate" title={c.road_name || parentRoad?.name}>
+                      <span className="break-words leading-tight">
                         {c.road_name || parentRoad?.name || 'Unmapped Local Sector'}
                       </span>
                     </div>
@@ -939,10 +949,7 @@ export default function MapView({
                         <div className="text-[9px] uppercase tracking-wider font-semibold text-[#94A3B8]">
                           Assigned Agency
                         </div>
-                        <div
-                          className="text-[11px] font-semibold text-[#1E293B] leading-tight line-clamp-2"
-                          title={c.routed_authority}
-                        >
+                        <div className="text-[11px] font-semibold text-[#1E293B] leading-tight break-words">
                           {c.routed_authority || 'Municipal Engineering Dept.'}
                         </div>
                       </div>
@@ -1306,7 +1313,7 @@ export default function MapView({
 
       {/* Top-Left Floating Stack: Road Filter Bar + Minimal Basemap Switcher (standard mode) */}
       {!routeModeOpen && !driveModeActive && (
-        <div className="absolute top-4 left-4 z-20 flex flex-col items-start gap-2 pointer-events-none max-w-[calc(100%-10.5rem)] sm:max-w-[calc(100%-11.5rem)]">
+        <div className="absolute top-4 left-3 sm:left-4 z-20 flex flex-col items-start gap-2 pointer-events-none max-w-[calc(100%-13.25rem)] sm:max-w-[calc(100%-15.5rem)]">
           {/* Road Category Filter Pill Bar */}
           <div
             role="group"
@@ -1319,21 +1326,31 @@ export default function MapView({
               { id: 'NH', label: 'NH' },
               { id: 'SH', label: 'SH' },
               { id: 'MDR', label: 'MDR' },
-            ].map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setFilter(item.id)}
-                aria-pressed={filter === item.id}
-                className={`px-3 py-1 rounded-full font-semibold transition-all cursor-pointer whitespace-nowrap ${
-                  filter === item.id
-                    ? 'bg-[#0F2342] text-white shadow-xs'
-                    : 'text-[#64748B] hover:text-[#0F2342] hover:bg-slate-100'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
+            ].map((item) => {
+              const isActive = filter === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setFilter(item.id)}
+                  aria-pressed={isActive}
+                  className={`relative px-3 py-1 rounded-full font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    isActive
+                      ? 'text-white'
+                      : 'text-[#64748B] hover:text-[#0F2342] hover:bg-slate-100/70'
+                  }`}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="map-filter-pill"
+                      transition={tabIndicatorTransition}
+                      className="absolute inset-0 rounded-full bg-[#0F2342] shadow-xs"
+                    />
+                  )}
+                  <span className="relative z-10">{item.label}</span>
+                </button>
+              );
+            })}
           </div>
 
           {/* Minimal Floating Basemap Switcher + Show Resolved Toggle */}
@@ -1346,21 +1363,31 @@ export default function MapView({
               <span className="pl-2 pr-1 text-[#B48A3E] flex items-center" aria-hidden="true">
                 <Layers className="w-3.5 h-3.5" />
               </span>
-              {BASEMAPS.map((layer) => (
-                <button
-                  key={layer.id}
-                  type="button"
-                  onClick={() => setBasemap(layer.id)}
-                  aria-pressed={basemap === layer.id}
-                  className={`px-2.5 py-0.5 rounded-full font-medium transition-all cursor-pointer whitespace-nowrap ${
-                    basemap === layer.id
-                      ? 'bg-[#0F2342] text-white shadow-2xs'
-                      : 'text-[#64748B] hover:text-[#0F2342] hover:bg-slate-100'
-                  }`}
-                >
-                  {layer.label}
-                </button>
-              ))}
+              {BASEMAPS.map((layer) => {
+                const isActive = basemap === layer.id;
+                return (
+                  <button
+                    key={layer.id}
+                    type="button"
+                    onClick={() => setBasemap(layer.id)}
+                    aria-pressed={isActive}
+                    className={`relative px-2.5 py-0.5 rounded-full font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      isActive
+                        ? 'text-white'
+                        : 'text-[#64748B] hover:text-[#0F2342] hover:bg-slate-100/70'
+                    }`}
+                  >
+                    {isActive && (
+                      <motion.span
+                        layoutId="map-basemap-pill"
+                        transition={tabIndicatorTransition}
+                        className="absolute inset-0 rounded-full bg-[#0F2342] shadow-2xs"
+                      />
+                    )}
+                    <span className="relative z-10">{layer.label}</span>
+                  </button>
+                );
+              })}
             </div>
 
             <button
@@ -1427,21 +1454,31 @@ export default function MapView({
               <span className="pl-2 pr-1 text-[#B48A3E] flex items-center" aria-hidden="true">
                 <Layers className="w-3.5 h-3.5" />
               </span>
-              {BASEMAPS.map((layer) => (
-                <button
-                  key={layer.id}
-                  type="button"
-                  onClick={() => setBasemap(layer.id)}
-                  aria-pressed={basemap === layer.id}
-                  className={`px-2 py-0.5 rounded-full font-medium transition-all cursor-pointer whitespace-nowrap ${
-                    basemap === layer.id
-                      ? 'bg-[#0F2342] text-white shadow-2xs'
-                      : 'text-[#64748B] hover:text-[#0F2342] hover:bg-slate-100'
-                  }`}
-                >
-                  {layer.label}
-                </button>
-              ))}
+              {BASEMAPS.map((layer) => {
+                const isActive = basemap === layer.id;
+                return (
+                  <button
+                    key={layer.id}
+                    type="button"
+                    onClick={() => setBasemap(layer.id)}
+                    aria-pressed={isActive}
+                    className={`relative px-2 py-0.5 rounded-full font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      isActive
+                        ? 'text-white'
+                        : 'text-[#64748B] hover:text-[#0F2342] hover:bg-slate-100/70'
+                    }`}
+                  >
+                    {isActive && (
+                      <motion.span
+                        layoutId="map-basemap-route-pill"
+                        transition={tabIndicatorTransition}
+                        className="absolute inset-0 rounded-full bg-[#0F2342] shadow-2xs"
+                      />
+                    )}
+                    <span className="relative z-10">{layer.label}</span>
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useRoadWatch } from '../context/RoadWatchContext';
 import Breadcrumbs from '../components/Breadcrumbs';
+import DetectionBadges from '../components/DetectionBadges';
 import EvidenceModal from '../components/EvidenceModal';
 import { FALLBACK_EVIDENCE_FRAME, resolveEvidenceUrl } from '../utils/imageFallback';
 import {
@@ -23,6 +24,7 @@ import {
   SEVERITY_BADGES,
   STATUS_BADGES,
   contractorPath,
+  formatAiConfidence,
   formatCrores,
   getHealthTone,
   getSlaInfo,
@@ -190,7 +192,7 @@ export default function CaseDetailPage() {
 
   if (loading || (fallbackLoading && !complaint)) {
     return (
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 animate-pulse">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 animate-pulse">
         <div className="h-3.5 w-64 bg-slate-200 rounded" />
         <div className="space-y-3 pb-6 border-b border-[#E2E8F0]">
           <div className="h-5 w-44 bg-slate-200 rounded" />
@@ -254,7 +256,7 @@ export default function CaseDetailPage() {
   const dlpStatus = linkedRoad?.dlp_status || 'N/A';
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 animate-fade-in">
+    <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
       <Breadcrumbs
         items={[
           { label: 'Portal', to: '/' },
@@ -284,6 +286,12 @@ export default function CaseDetailPage() {
             >
               {complaint.status}
             </span>
+            <DetectionBadges
+              source={complaint.detection_source}
+              needsHumanReview={complaint.needs_human_review}
+              isSampleData={complaint.is_sample_data}
+              showSample
+            />
             {isPending && (
               <span className="inline-flex items-center gap-1 text-[11px] font-mono text-[#B48A3E]">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -500,7 +508,7 @@ export default function CaseDetailPage() {
                 AI Confidence
               </span>
               <span className="text-base font-mono font-bold text-[#B48A3E] mt-1 block tabular-nums">
-                {((Number(complaint.confidence) || 0) * 100).toFixed(1)}%
+                {formatAiConfidence(complaint)}
               </span>
             </div>
             <div className="bg-white p-4 rounded-xl border border-[#E2E8F0] shadow-xs">

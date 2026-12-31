@@ -33,6 +33,24 @@ export const DEMO_ROLES = [
   'Executive Auditor',
 ];
 
+export const CIVIC_TOOLTIPS = {
+  RHI: {
+    label: 'RHI — Road Health Index',
+    explanation:
+      'Road Health Index (0–100): composite condition score updated automatically when defects are filed or repaired.',
+  },
+  DLP: {
+    label: 'DLP — Defect Liability Period',
+    explanation:
+      'Defect Liability Period: statutory warranty window during which the contractor must fix defects at zero public cost.',
+  },
+  SLA: {
+    label: 'SLA — Service Level Agreement',
+    explanation:
+      'Service Level Agreement: statutory 48-hour escalation deadline for critical defects (7d High, 15d Medium, 30d Low).',
+  },
+};
+
 export function formatLakhs(val) {
   const num = Number(val) || 0;
   if (num >= 100) {
@@ -238,6 +256,48 @@ export const DLP_STATUS_BADGES = {
   Expired: 'bg-slate-100 text-[#64748B] border-[#CBD5E1]',
   'N/A': 'bg-slate-50 text-[#94A3B8] border-[#E2E8F0]',
 };
+
+export const DETECTION_SOURCE_BADGES = {
+  'AI-Detected': 'bg-[#0F2342]/10 text-[#0F2342] border-[#0F2342]/20',
+  'AI-Assisted (User Edited)': 'bg-sky-50 text-sky-800 border-sky-200',
+  'User-Reported': 'bg-slate-100 text-slate-700 border-slate-300',
+};
+
+export const TRAINED_AI_CANONICAL_CLASSES = ['Pothole', 'Crack', 'Missing Signage'];
+export const USER_REPORTABLE_CLASSES = [
+  'Pothole',
+  'Crack',
+  'Missing Signage',
+  'Road Cave-in',
+  'Waterlogging',
+];
+
+export const CONTRACTOR_GRADE_FORMULA = {
+  equation:
+    'Score = clamp(0–100, Avg RHI − min(30, Overdue SLAs × 6) − min(36, DLP Breaches × 12) − min(15, Critical Defects × 3))',
+  thresholds: [
+    { grade: 'A', range: '≥ 80', note: 'Strong compliance' },
+    { grade: 'B', range: '65–79', note: 'Acceptable baseline' },
+    { grade: 'C', range: '50–64', note: 'Watchlist / At risk' },
+    { grade: 'D', range: '< 50', note: 'Escalation priority' },
+  ],
+};
+
+export function isDemoContact(value) {
+  if (!value) return false;
+  const s = String(value).toLowerCase();
+  return s.includes('demo') || s.includes('example') || s.includes('0000-000') || s.includes('00000');
+}
+
+export function formatAiConfidence(complaint) {
+  if (!complaint) return 'N/A';
+  if (complaint.detection_source === 'User-Reported' || complaint.ai_confidence === null) {
+    return 'N/A (User-Reported)';
+  }
+  const val = complaint.ai_confidence ?? complaint.confidence;
+  if (val === null || val === undefined || Number(val) <= 0) return 'N/A';
+  return `${(Number(val) * 100).toFixed(1)}%`;
+}
 
 export function formatCrores(val) {
   const num = Number(val) || 0;

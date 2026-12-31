@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import { X, Search, Sparkles, ArrowRight, RotateCcw } from 'lucide-react';
 import { useRoadWatch } from '../context/RoadWatchContext';
+import { backdropVariants, drawerRightVariants, stepSwapVariants } from '../utils/motion';
 import {
   casePath,
   contractorPath,
@@ -14,11 +16,9 @@ import {
 } from '../utils/navigation';
 
 const PRESET_QUERIES = [
-  'Which stretches have the lowest road health?',
-  'Show all critical overdue SLA complaints',
-  'Which contractor manages the most stretches?',
-  'Summarize sanctioned vs. spent budget utilization',
-  'Which corridors meet optimal health standards?',
+  'Which contractors have DLP breaches?',
+  'Show lowest RHI roads',
+  'Summarize overdue SLAs',
 ];
 
 /**
@@ -29,8 +29,44 @@ function computeAuditAnswer(question, { roads, complaints, stats, currentRegion 
   const q = question.trim().toLowerCase();
   const regionName = currentRegion === 'BLR' ? 'Bengaluru (BBMP)' : 'Kothri Kalan (MP)';
 
+  // 0. Contractors with DLP warranty breaches
+  if (q.includes('dlp') || q.includes('breach') || q.includes('warranty')) {
+    const map = new Map();
+    const breachRoads = [];
+    roads.forEach((r) => {
+      if (r.dlp_status !== 'Breach') return;
+      breachRoads.push(r);
+      const name = r.contractor_name || 'Unassigned';
+      const slug = slugify(name);
+      const entry = map.get(slug) || { name, slug, count: 0, openDefects: 0, worstRhi: 100 };
+      entry.count += 1;
+      entry.openDefects += Number(r.active_complaints_count ?? r.open_complaints_count ?? 0);
+      entry.worstRhi = Math.min(entry.worstRhi, Number(r.road_health_score) || 0);
+      map.set(slug, entry);
+    });
+    const ranked = Array.from(map.values()).sort(
+      (a, b) => b.count - a.count || a.worstRhi - b.worstRhi
+    );
+
+    return {
+      title: `Contractors with Active DLP Breaches — ${regionName}`,
+      summary:
+        ranked.length > 0
+          ? `${ranked.length} contractor${ranked.length === 1 ? '' : 's'} currently hold${ranked.length === 1 ? 's' : ''} ${breachRoads.length} stretch${breachRoads.length === 1 ? '' : 'es'} in active Defect Liability Period breach (repairs owed at zero public cost).`
+          : `Zero contractors currently have active DLP warranty breaches in ${regionName}.`,
+      items: ranked.map((c) => ({
+        key: `dlp-${c.slug}`,
+        primary: c.name,
+        to: contractorPath(c.name),
+        badge: `${c.count} breach${c.count === 1 ? '' : 'es'}`,
+        badgeTone: 'bg-rose-50 text-rose-700 border-rose-200',
+        meta: `${c.openDefects} open defect${c.openDefects === 1 ? '' : 's'} • Lowest RHI ${c.worstRhi}/100`,
+      })),
+    };
+  }
+
   // 1. Lowest health stretches
-  if (q.includes('lowest') || q.includes('worst') || q.includes('distress') || q.includes('health') && !q.includes('optimal') && !q.includes('best') && !q.includes('highest')) {
+  if (q.includes('lowest') || q.includes('worst') || q.includes('distress') || q.includes('rhi') || (q.includes('health') && !q.includes('optimal') && !q.includes('best') && !q.includes('highest'))) {
     const sorted = [...roads]
       .sort((a, b) => (Number(a.road_health_score) || 0) - (Number(b.road_health_score) || 0))
       .slice(0, 5);
@@ -229,10 +265,20 @@ function computeAuditAnswer(question, { roads, complaints, stats, currentRegion 
 
 export default function AuditAssistantDrawer({ open, onClose }) {
   const { currentRegion, roads, complaints, stats } = useRoadWatch();
+  const { pathname } = useLocation();
   const [input, setInput] = useState('');
   const [activeQuery, setActiveQuery] = useState(PRESET_QUERIES[0]);
   const closeBtnRef = useRef(null);
   const previousFocusRef = useRef(null);
+  const lastPathRef = useRef(pathname);
+
+  // Gracefully close drawer on route change
+  useEffect(() => {
+    if (lastPathRef.current !== pathname) {
+      lastPathRef.current = pathname;
+      if (open) onClose?.();
+    }
+  }, [pathname, open, onClose]);
 
   useEffect(() => {
     if (open) {
@@ -259,8 +305,6 @@ export default function AuditAssistantDrawer({ open, onClose }) {
     return computeAuditAnswer(activeQuery, { roads, complaints, stats, currentRegion });
   }, [activeQuery, roads, complaints, stats, currentRegion]);
 
-  if (!open) return null;
-
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!input.trim()) return;
@@ -269,43 +313,57 @@ export default function AuditAssistantDrawer({ open, onClose }) {
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Ask RoadWatch Quick Audit Assistant"
-      className="fixed top-16 inset-x-0 bottom-0 z-40 flex justify-end print-hide"
-    >
-      {/* Dimmed backdrop scoped cleanly below the top navbar */}
-      <div
-        className="absolute inset-0 bg-[#0F2342]/35 backdrop-blur-[1px]"
-        onClick={onClose}
-      />
+    <AnimatePresence>
+      {open && (
+        <div
+          key="audit-assistant-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Audit Q&A — Live Registry Assistant"
+          className="fixed top-[var(--rw-chrome-h,7rem)] inset-x-0 bottom-0 z-[45] flex justify-end print-hide"
+        >
+          {/* Subtle non-jarring backdrop fade scoped below top bars */}
+          <motion.div
+            key="audit-assistant-backdrop"
+            variants={backdropVariants}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            className="absolute inset-0 bg-slate-900/15 backdrop-blur-[1px]"
+            onClick={onClose}
+          />
 
-      {/* Right slide-over drawer */}
-      <aside className="relative z-10 w-full sm:w-[440px] max-w-full h-full bg-white border-l border-[#E2E8F0] shadow-[-10px_0_30px_-8px_rgba(15,35,66,0.18)] flex flex-col animate-fade-in">
-        {/* Institutional Navy Header (merges seamlessly with top navbar) */}
+          {/* Right slide-over drawer */}
+          <motion.aside
+            key="audit-assistant-panel"
+            variants={drawerRightVariants}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            className="relative z-10 w-full sm:w-[460px] max-w-full h-full bg-white border-l border-[#E2E8F0] shadow-[-10px_0_30px_-8px_rgba(15,35,66,0.18)] flex flex-col"
+          >
+        {/* Institutional Navy Header */}
         <div className="p-5 bg-[#0F2342] text-white border-b border-[#1E3A5F] flex items-start justify-between gap-3 shrink-0">
           <div>
             <div className="flex items-center gap-2 mb-1">
               <Sparkles className="w-4 h-4 text-[#B48A3E]" />
               <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-[#B48A3E]">
-                Instant Civic Audit
+                Live Registry · {currentRegion === 'BLR' ? 'Bengaluru (BBMP)' : 'Kothri Kalan (MP)'}
               </span>
             </div>
             <h2 className="text-lg font-serif font-bold text-white leading-snug">
-              Ask RoadWatch
+              Audit Q&amp;A — Live Registry Assistant
             </h2>
             <p className="text-[11px] text-slate-300 mt-0.5">
-              Client-side answers computed live from{' '}
-              {currentRegion === 'BLR' ? 'Bengaluru (BBMP)' : 'Kothri Kalan (MP)'} registry data.
+              Ask questions answered directly from live road, SLA, and contractor records.
             </p>
           </div>
           <button
             ref={closeBtnRef}
             type="button"
             onClick={onClose}
-            aria-label="Close Ask RoadWatch drawer"
-            className="p-1.5 rounded-md text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
+            aria-label="Close Audit Q&A drawer"
+            className="p-1.5 rounded-md text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -313,16 +371,16 @@ export default function AuditAssistantDrawer({ open, onClose }) {
 
         {/* Scrollable Content */}
         <div className="flex-1 min-h-0 overflow-y-auto drawer-scroll p-5 space-y-5 bg-[#FAF9F6]">
-          {/* Preset Query Chips */}
+          {/* 3 Clickable Starter Prompt Chips */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-[#64748B]">
-                Preset Audit Queries
+                Try a Starter Question
               </span>
               <button
                 type="button"
                 onClick={() => setActiveQuery(PRESET_QUERIES[0])}
-                className="text-[11px] text-[#64748B] hover:text-[#0F2342] inline-flex items-center gap-1"
+                className="text-[11px] text-[#64748B] hover:text-[#0F2342] inline-flex items-center gap-1 cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" />
                 Reset
@@ -336,7 +394,7 @@ export default function AuditAssistantDrawer({ open, onClose }) {
                     key={preset}
                     type="button"
                     onClick={() => setActiveQuery(preset)}
-                    className={`w-full text-left px-3.5 py-2.5 rounded-lg border text-xs font-medium transition-all flex items-center justify-between gap-2 ${
+                    className={`w-full text-left px-3.5 py-2.5 rounded-lg border text-xs font-medium transition-all flex items-center justify-between gap-2 cursor-pointer ${
                       isSelected
                         ? 'bg-[#0F2342] text-white border-[#0F2342] shadow-2xs'
                         : 'bg-white text-[#1E293B] border-[#E2E8F0] hover:border-[#B48A3E]'
@@ -355,8 +413,16 @@ export default function AuditAssistantDrawer({ open, onClose }) {
           </div>
 
           {/* Computed Answer Card */}
+          <AnimatePresence mode="wait">
           {answer && (
-            <div className="bg-white rounded-xl border border-[#E2E8F0] p-4 shadow-2xs space-y-4">
+            <motion.div
+              key={activeQuery}
+              variants={stepSwapVariants}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              className="bg-white rounded-xl border border-[#E2E8F0] p-4 shadow-2xs space-y-4"
+            >
               <div className="space-y-1.5 border-b border-[#E2E8F0] pb-3">
                 <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#B48A3E]">
                   Verified Query Output
@@ -426,8 +492,9 @@ export default function AuditAssistantDrawer({ open, onClose }) {
                   ))}
                 </div>
               )}
-            </div>
+            </motion.div>
           )}
+          </AnimatePresence>
         </div>
 
         {/* Bottom Question Input (native IME-safe form submit) */}
@@ -460,7 +527,9 @@ export default function AuditAssistantDrawer({ open, onClose }) {
             </button>
           </div>
         </form>
-      </aside>
+      </motion.aside>
     </div>
+      )}
+    </AnimatePresence>
   );
 }
