@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, JSON, Text
+from sqlalchemy import Boolean, Column, Integer, String, Float, DateTime, ForeignKey, JSON, Text
 from sqlalchemy.orm import relationship
 from backend.database import Base
 
@@ -102,6 +102,10 @@ class Complaint(Base):
     escalation_path = Column(String(255), nullable=False)
     sla_deadline = Column(DateTime, nullable=False)
     status = Column(String(32), nullable=False, default="Open")  # 'Open', 'Acknowledged', 'In Progress', 'Pending Verification', 'Resolved', 'Reopened'
+    detection_source = Column(String(48), nullable=False, default="AI-Detected")  # 'AI-Detected' | 'AI-Assisted (User Edited)' | 'User-Reported'
+    needs_human_review = Column(Boolean, nullable=False, default=False)
+    ai_confidence = Column(Float, nullable=True)  # NULL when purely 'User-Reported'
+    is_sample_data = Column(Boolean, nullable=False, default=False)
     evidence_image_url = Column(String(512), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
     resolved_at = Column(DateTime, nullable=True)
@@ -124,7 +128,11 @@ class Complaint(Base):
             "bbmp_division": self.road.bbmp_division if self.road else None,
             "damage_type": self.damage_type,
             "severity": self.severity,
-            "confidence": round(self.confidence, 3),
+            "confidence": round(self.confidence, 3) if self.confidence is not None else 0.0,
+            "ai_confidence": round(self.ai_confidence, 3) if self.ai_confidence is not None else None,
+            "detection_source": self.detection_source or "AI-Detected",
+            "needs_human_review": bool(self.needs_human_review),
+            "is_sample_data": bool(self.is_sample_data),
             "latitude": self.latitude,
             "longitude": self.longitude,
             "routed_authority": self.routed_authority,

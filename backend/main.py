@@ -24,7 +24,16 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
-from backend.ai_detector import EVIDENCE_DIR, STATIC_DIR, detect_road_damage
+from backend.ai_detector import EVIDENCE_DIR, ML_WEIGHTS_PATH, STATIC_DIR, detect_road_damage, get_yolo_model
+from backend.ml.severity import (
+    LOW_CONFIDENCE_THRESHOLD,
+    MIN_DETECTION_CONF,
+    USER_REPORTABLE_CLASSES,
+    VALID_DETECTION_SOURCES,
+    enforce_low_confidence_guardrail,
+    get_supported_ai_classes,
+    get_supported_canonical_classes,
+)
 from backend.contractors import (
     enrich_road_dict,
     get_contractor_detail,
@@ -271,7 +280,10 @@ class CreateComplaintRequest(BaseModel):
     damage_type: Optional[str] = None
     defect_type: Optional[str] = None
     severity: str = Field("High", pattern="^(Low|Medium|High|Critical)$")
-    confidence: float = Field(0.90, ge=0.0, le=1.0)
+    confidence: Optional[float] = Field(None, ge=0.0, le=1.0)
+    ai_confidence: Optional[float] = Field(None, ge=0.0, le=1.0)
+    detection_source: str = Field("User-Reported")
+    needs_human_review: bool = Field(False)
     latitude: Optional[float] = Field(None, ge=-90.0, le=90.0)
     lat: Optional[float] = Field(None, ge=-90.0, le=90.0)
     longitude: Optional[float] = Field(None, ge=-180.0, le=180.0)
@@ -325,36 +337,38 @@ class SmoothRouteRequest(BaseModel):
 
 @app.get("/api/health")
 def health_check():
-    from backend.ai_detector import ML_WEIGHTS_PATH
     return {
         "status": "healthy",
         "service": "RoadWatch AI Platform API",
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "ai_engine": "YOLOv8 + OpenCV/PIL",
-        "weights_path": ML_WEIGHTS_PATH if os.path.exists(ML_WEIGHTS_PATH) else "models/roadwatch_yolov8.pt",
+        "weights_path": ML_WEIGHTS_PATH,
+        "weights_exists": os.path.exists(ML_WEIGHTS_PATH),
         "supported_regions": ["MP (Kothri Kalan / Sehore)", "BLR (Bengaluru Urban BBMP)"]
     }
 
 
 @app.get("/api/ml/status")
 def get_ml_status():
-    """Returns runtime status of the loaded YOLOv8 ML model & classes."""
+    """Returns runtime status of the canonical YOLOv8 ML model & exact trained classes."""
     try:
-        from backend.ai_detector import get_yolo_model, ML_WEIGHTS_PATH, ROOT_MODELS_PATH
         model = get_yolo_model()
-        classes = model.names if model and hasattr(model, "names") else {}
-        weights_file = ML_WEIGHTS_PATH if os.path.exists(ML_WEIGHTS_PATH) else ROOT_MODELS_PATH
+        raw_names = model.names if model and hasattr(model, "names") else {}
         return {
-            "status": "ready" if model is not None else "heuristic_fallback",
+            "status": "ready" if model is not None else "unavailable",
             "model_architecture": "Ultralytics YOLOv8",
-            "weights_file": weights_file,
-            "weights_exists": os.path.exists(weights_file),
-            "classes": classes,
-            "target_defects": ["Pothole", "Crack", "Waterlogging", "Missing Signage", "Road Cave-in"],
+            "weights_file": ML_WEIGHTS_PATH,
+            "weights_exists": os.path.exists(ML_WEIGHTS_PATH),
+            "classes": raw_names,
+            "supported_ai_classes": get_supported_ai_classes(model),
+            "supported_canonical_classes": get_supported_canonical_classes(model),
+            "user_reportable_classes": USER_REPORTABLE_CLASSES,
+            "min_detection_conf": MIN_DETECTION_CONF,
+            "low_confidence_threshold": LOW_CONFIDENCE_THRESHOLD,
             "sla_matrix": {
-                "Critical": "48 Hours (Cave-in or >15% bbox area)",
-                "High": "7 Days (Pothole / Waterlogging >7% bbox area)",
-                "Medium": "15 Days (Crack / Signage 3-7% bbox area)",
+                "Critical": "48 Hours (Cave-in or ≥15% bbox area; high-conf only)",
+                "High": "7 Days (Pothole / Waterlogging ≥7% bbox area or Alligator Crack ≥5%)",
+                "Medium": "15 Days (Crack / Missing Signage, 3–7% area, or low-conf capped <45%)",
                 "Low": "30 Days (<3% bbox area)"
             }
         }
@@ -363,6 +377,36 @@ def get_ml_status():
             "status": "error",
             "detail": str(e)
         }
+
+
+@app.post("/api/inspect/analyze")
+async def analyze_for_review(file: UploadFile = File(...)):
+    """
+    Side-effect-free Step 1 AI inspection endpoint.
+    Runs canonical YOLOv8 (`backend/ml/weights/best.pt`), saves an annotated
+    preview image (or clean preview when empty), and returns structured results
+    for user review. NEVER creates a complaint or modifies road RHI in the DB.
+    """
+    image_bytes = await file.read()
+    if not image_bytes:
+        raise HTTPException(status_code=400, detail="Empty image uploaded.")
+    if len(image_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Image exceeds maximum allowed size ({MAX_UPLOAD_BYTES // (1024 * 1024)} MB).",
+        )
+
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as img:
+            img.verify()
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid or corrupted image file.") from exc
+
+    return detect_road_damage(
+        image_bytes,
+        filename_hint=file.filename or "upload.jpg",
+        save_preview_when_empty=True,
+    )
 
 
 @app.post("/api/ml/analyze")
@@ -619,17 +663,43 @@ def create_complaint(payload: CreateComplaintRequest, db: Session = Depends(get_
     routed_auth_text = (payload.agency or "").strip() or default_authority
 
     now_utc = datetime.now(timezone.utc)
-    sla_deadline = now_utc + timedelta(hours=_sla_hours_for_severity(payload.severity))
     tracking_id = generate_tracking_id(db, final_region)
     evidence_url = (payload.evidence_image_url or payload.evidence_url or "/static/evidence/blr_pothole_02.jpg").strip()
+
+    detection_source = (payload.detection_source or "User-Reported").strip()
+    if detection_source not in VALID_DETECTION_SOURCES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid detection_source '{detection_source}'. Allowed: {', '.join(VALID_DETECTION_SOURCES)}",
+        )
+
+    if detection_source == "User-Reported":
+        stored_ai_conf = None
+        stored_conf = 0.0
+    else:
+        raw_conf = payload.ai_confidence if payload.ai_confidence is not None else payload.confidence
+        stored_ai_conf = round(float(raw_conf), 3) if raw_conf is not None else None
+        stored_conf = stored_ai_conf if stored_ai_conf is not None else 0.0
+
+    final_severity, enforced_review = enforce_low_confidence_guardrail(
+        severity=payload.severity,
+        ai_confidence=stored_ai_conf,
+        detection_source=detection_source,
+    )
+    needs_review = bool(payload.needs_human_review or enforced_review)
+    sla_deadline = now_utc + timedelta(hours=_sla_hours_for_severity(final_severity))
 
     complaint = Complaint(
         region=final_region,
         tracking_id=tracking_id,
         road_id=road.id if road else None,
         damage_type=damage_type,
-        severity=payload.severity,
-        confidence=float(payload.confidence),
+        severity=final_severity,
+        confidence=stored_conf,
+        ai_confidence=stored_ai_conf,
+        detection_source=detection_source,
+        needs_human_review=needs_review,
+        is_sample_data=False,
         latitude=float(lat),
         longitude=float(lng),
         routed_authority=routed_auth_text,
@@ -838,7 +908,23 @@ async def detect_and_file_complaint(
         )
 
     # Run AI inference and annotation
-    detection_res = detect_road_damage(image_bytes, filename_hint=file.filename or "upload.jpg")
+    detection_res = detect_road_damage(
+        image_bytes,
+        filename_hint=file.filename or "upload.jpg",
+        save_preview_when_empty=False,
+    )
+
+    # Honest empty detection: NEVER file a database complaint when nothing is detected
+    if not detection_res.get("detected"):
+        return {
+            "success": False,
+            "detected": False,
+            "status": detection_res.get("status", "no_damage_detected"),
+            "message": detection_res.get("message", "No road damage detected in this image."),
+            "complaint": None,
+            "updated_road": None,
+            "ai_detection": detection_res,
+        }
 
     # Determine region from coordinates if not passed
     effective_region = normalize_region_filter(region)
@@ -868,6 +954,10 @@ async def detect_and_file_complaint(
         damage_type=detection_res["primary_damage"],
         severity=detection_res["severity"],
         confidence=detection_res["confidence"],
+        ai_confidence=detection_res["confidence"],
+        detection_source="AI-Detected",
+        needs_human_review=bool(detection_res.get("needs_human_review")),
+        is_sample_data=False,
         latitude=latitude,
         longitude=longitude,
         routed_authority=routed_auth_text,

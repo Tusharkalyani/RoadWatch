@@ -34,8 +34,12 @@ except ImportError:
     CV2_AVAILABLE = False
     print("[Warning] OpenCV (cv2) not installed yet. Script requires opencv-python.")
 
-from PIL import Image
-from backend.ai_detector import detect_road_damage, compute_severity_and_sla, get_yolo_model
+from backend.ai_detector import get_yolo_model
+from backend.ml.severity import (
+    MIN_DETECTION_CONF,
+    map_raw_class_to_defect,
+    score_detection,
+)
 
 def generate_synthetic_dashcam_video(output_path: str, duration_sec: int = 10, fps: int = 24):
     """
@@ -190,93 +194,74 @@ def run_dashcam_inference(video_path: str = None, output_video_path: str = None,
         cur_lng = round(base_lng - delta * 0.7, 5)
         cur_speed = round(44.0 + math.sin(frame_idx * 0.1) * 3.5, 1)
 
-        # Convert frame for detector
+        # Convert frame for YOLOv8 detector
         rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        pil_img = Image.fromarray(rgb_frame)
 
-        # Analyze frame for defect: Run YOLOv8 on the frame
+        # Analyze frame for defect: Run canonical YOLOv8 (best.pt) on the frame
         det_class = None
+        det_raw_class = ""
         det_box = None
         det_conf = 0.0
 
         if yolo_model is not None:
             try:
-                results = yolo_model(rgb_frame, conf=0.22, verbose=False)
+                results = yolo_model(rgb_frame, conf=MIN_DETECTION_CONF, verbose=False)
                 if len(results) > 0 and len(results[0].boxes) > 0:
                     best_b = results[0].boxes[0]
                     cls_id = int(best_b.cls[0].item())
-                    det_conf = round(float(best_b.conf[0].item()), 2)
-                    xyxy = best_b.xyxy[0].tolist()
-                    det_box = [int(v) for v in xyxy]
-                    raw_name = yolo_model.names.get(cls_id, "pothole").lower()
-                    if "crack" in raw_name:
-                        det_class = raw_name.replace("_", " ").title()
-                    elif "pothole" in raw_name:
-                        det_class = "Pothole"
-                    elif "sign" in raw_name or "blur" in raw_name:
-                        det_class = "Missing Signage"
-                    else:
-                        det_class = "Pothole"
+                    det_conf = round(float(best_b.conf[0].item()), 3)
+                    if det_conf >= MIN_DETECTION_CONF and cls_id in yolo_model.names:
+                        xyxy = best_b.xyxy[0].tolist()
+                        det_box = [int(v) for v in xyxy]
+                        det_raw_class = str(yolo_model.names[cls_id])
+                        det_class, _ = map_raw_class_to_defect(det_raw_class)
             except Exception:
                 pass
-
-        # If no YOLO detection on synthetic frame, run contour heuristic fallback so demo never fails
-        if not det_class:
-            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-            road_roi = gray[int(height * 0.45):int(height * 0.85), int(width * 0.15):int(width * 0.85)]
-            min_val, max_val, min_loc, max_loc = cv2.minMaxLoc(road_roi)
-            if min_val < 35 and frame_idx > 20:
-                det_class = "Pothole"
-                det_conf = round(0.88 + random.random() * 0.08, 2)
-                rx = int(width * 0.15) + min_loc[0]
-                ry = int(height * 0.45) + min_loc[1]
-                det_box = [max(0, rx - 60), max(0, ry - 30), min(width, rx + 60), min(height, ry + 30)]
-            elif max_val > 150 and frame_idx > 120:
-                det_class = "Waterlogging"
-                det_conf = round(0.85 + random.random() * 0.07, 2)
-                rx = int(width * 0.15) + max_loc[0]
-                ry = int(height * 0.45) + max_loc[1]
-                det_box = [max(0, rx - 80), max(0, ry - 40), min(width, rx + 80), min(height, ry + 40)]
 
         # Annotate Frame
         annotated_frame = frame.copy()
 
         # HUD Top Banner (Telemetry)
         cv2.rectangle(annotated_frame, (0, 0), (width, 48), (15, 23, 42), -1)
-        cv2.line(annotated_frame, (0, 48), (width, 48), (16, 185, 129), 2)
+        cv2.line(annotated_frame, (0, 48), (width, 48), (180, 138, 62), 2)
 
         hud_text1 = f"ROADWATCH AI DASHCAM | ROUTE: NH-46 KOTHRI | SPEED: {cur_speed} km/h"
         hud_text2 = f"GPS: {cur_lat}N, {cur_lng}E | FRAME: {frame_idx} | TIME: {datetime.now().strftime('%H:%M:%S')}"
-        cv2.putText(annotated_frame, hud_text1, (16, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.50, (52, 211, 153), 1, cv2.LINE_AA)
+        cv2.putText(annotated_frame, hud_text1, (16, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.50, (180, 138, 62), 1, cv2.LINE_AA)
         cv2.putText(annotated_frame, hud_text2, (16, 38), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (226, 232, 240), 1, cv2.LINE_AA)
 
         if det_class and det_box:
-            bw = det_box[2] - det_box[0]
-            bh = det_box[3] - det_box[1]
+            bw = max(1, det_box[2] - det_box[0])
+            bh = max(1, det_box[3] - det_box[1])
             area_pct = (bw * bh) / (width * height) * 100.0
-            sev, sla_hours = compute_severity_and_sla(det_class, area_pct, det_conf)
+            scored = score_detection(det_class, area_pct, det_conf, raw_class=det_raw_class)
+            sev = scored["severity"]
+            sla_hours = scored["sla_hours"]
+            review_tag = " [REVIEW]" if scored["needs_human_review"] else ""
 
             # Colors BGR
-            col = (0, 0, 235) if sev == "Critical" else ((0, 120, 245) if sev == "High" else (0, 180, 240))
+            col = (0, 120, 245) if scored["needs_human_review"] else (
+                (0, 0, 235) if sev == "Critical" else ((0, 120, 245) if sev == "High" else (0, 180, 240))
+            )
 
             # Bounding box
             cv2.rectangle(annotated_frame, (det_box[0], det_box[1]), (det_box[2], det_box[3]), col, 3)
 
             # Label badge
-            label = f"{det_class} ({int(det_conf*100)}%) | {sev.upper()} - {sla_hours}h SLA"
+            label = f"{det_class} ({int(det_conf*100)}%) | {sev.upper()} - {sla_hours}h SLA{review_tag}"
             cv2.rectangle(annotated_frame, (det_box[0], max(0, det_box[1] - 25)), (det_box[0] + len(label) * 9, det_box[1]), col, -1)
             cv2.putText(annotated_frame, label, (det_box[0] + 5, det_box[1] - 7), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1, cv2.LINE_AA)
 
             # Bottom Warning Banner
             cv2.rectangle(annotated_frame, (width // 4, height - 42), (3 * width // 4, height - 10), (0, 0, 180), -1)
-            cv2.putText(annotated_frame, f"ALERT: {sev.upper()} ROAD DEFECT LOGGED", (width // 4 + 20, height - 22), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2, cv2.LINE_AA)
+            cv2.putText(annotated_frame, f"ALERT: {sev.upper()} ROAD DEFECT{review_tag}", (width // 4 + 20, height - 22), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2, cv2.LINE_AA)
 
             detected_anomalies_count += 1
             if detected_anomalies_count % 8 == 1:
                 # Save keyframe
                 keyframe_filename = f"dashcam_anomaly_f{frame_idx}.jpg"
                 cv2.imwrite(os.path.join(ANOMALIES_DIR, keyframe_filename), annotated_frame)
-                print(f"{frame_idx:<8} {datetime.now().strftime('%H:%M:%S'):<12} {cur_lat},{cur_lng:<10} {det_class:<16} {sev:<10} {int(det_conf*100)}%     {sla_hours}h")
+                print(f"{frame_idx:<8} {datetime.now().strftime('%H:%M:%S'):<12} {cur_lat},{cur_lng:<10} {det_class:<16} {sev:<10} {int(det_conf*100)}%     {sla_hours}h{review_tag}")
 
         writer.write(annotated_frame)
 

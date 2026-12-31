@@ -7,7 +7,7 @@ proof, bulk-repairing a stretch, or editing road audit values) MUST call
 metrics stay 100% deterministic and never drift.
 """
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional
 
 from sqlalchemy.orm import Session
@@ -220,10 +220,18 @@ def compute_region_snapshot(
     open_only_complaints = 0
     critical_sla_count = 0
     overdue_sla_count = 0
+    recent_24h_complaints_count = 0
     ai_verified_count = 0
+    cutoff_24h = now_utc - timedelta(hours=24)
 
     for c in complaints:
-        if (c.confidence or 0.0) > 0:
+        created_utc = as_utc_datetime(getattr(c, "created_at", None))
+        if created_utc and created_utc >= cutoff_24h:
+            recent_24h_complaints_count += 1
+
+        src = (getattr(c, "detection_source", None) or "AI-Detected").strip()
+        ai_conf = getattr(c, "ai_confidence", None)
+        if src != "User-Reported" and (ai_conf if ai_conf is not None else (c.confidence or 0.0)) > 0:
             ai_verified_count += 1
 
         st = (c.status or "Open").strip()
@@ -255,11 +263,34 @@ def compute_region_snapshot(
 
     active_sla_count = len(active_complaints)
 
-    # Live DLP stats across all monitored stretches
+    # Live DLP & health/class breakdown stats across all monitored stretches
     dlp_active_count = 0
     dlp_breach_count = 0
     dlp_tracked_count = 0
+    healthy_stretches_count = 0
+    critical_stretches_count = 0
+    nh_stretches_count = 0
+    sh_stretches_count = 0
+    municipal_stretches_count = 0
+    total_km_audited = 0.0
+
     for r in roads:
+        rhi_val = float(r.road_health_score or 0.0)
+        if rhi_val >= 50.0:
+            healthy_stretches_count += 1
+        else:
+            critical_stretches_count += 1
+
+        rtype = (r.road_type or "").strip().upper()
+        if rtype == "NH":
+            nh_stretches_count += 1
+        elif rtype == "SH":
+            sh_stretches_count += 1
+        else:
+            municipal_stretches_count += 1
+
+        total_km_audited += float(r.length_km or 0.0)
+
         dlp_state = compute_dlp_status(
             r.dlp_expiry_date,
             active_by_road.get(r.id, 0),
@@ -271,6 +302,8 @@ def compute_region_snapshot(
             dlp_active_count += 1
         if dlp_state == "Breach":
             dlp_breach_count += 1
+
+    total_km_audited = round(total_km_audited, 1)
 
     avg_rhi = (
         round(sum(float(r.road_health_score or 0.0) for r in roads) / total_roads, 1)
@@ -287,6 +320,7 @@ def compute_region_snapshot(
     total_sanctioned_cr = round(total_sanctioned_lakhs / 100.0, 2)
     total_released_cr = round(total_released_lakhs / 100.0, 2)
     total_spent_cr = round(total_spent_lakhs / 100.0, 2)
+    total_unutilized_cr = round(total_unutilized_lakhs / 100.0, 2)
 
     utilization_pct = (
         round((total_spent_lakhs / total_sanctioned_lakhs) * 100.0, 1)
@@ -304,6 +338,12 @@ def compute_region_snapshot(
         # Unified keys (both legacy & spec aliases stay 100% consistent)
         "total_roads": total_roads,
         "total_stretches": total_roads,
+        "total_km_audited": total_km_audited,
+        "healthy_stretches_count": healthy_stretches_count,
+        "critical_stretches_count": critical_stretches_count,
+        "nh_stretches_count": nh_stretches_count,
+        "sh_stretches_count": sh_stretches_count,
+        "municipal_stretches_count": municipal_stretches_count,
         "total_complaints": total_complaints,
         "open_complaints": active_sla_count,
         "active_sla_complaints": active_sla_count,
@@ -314,6 +354,7 @@ def compute_region_snapshot(
         "reopened_complaints": reopened_complaints,
         "resolved_complaints": resolved_complaints,
         "resolved_complaints_count": resolved_complaints,
+        "recent_24h_complaints_count": recent_24h_complaints_count,
         "critical_alerts": critical_sla_count,
         "critical_sla_count": critical_sla_count,
         "overdue_sla_count": overdue_sla_count,
@@ -326,6 +367,7 @@ def compute_region_snapshot(
         "total_sanctioned_cr": total_sanctioned_cr,
         "total_released_cr": total_released_cr,
         "total_spent_cr": total_spent_cr,
+        "unutilized_cr": total_unutilized_cr,
         "utilization_pct": utilization_pct,
         "budget_summary": {
             "sanctioned_lakhs": total_sanctioned_lakhs,
@@ -336,6 +378,7 @@ def compute_region_snapshot(
             "sanctioned_cr": total_sanctioned_cr,
             "released_cr": total_released_cr,
             "spent_cr": total_spent_cr,
+            "unutilized_cr": total_unutilized_cr,
             "utilization_pct": utilization_pct,
             "released_utilization_pct": released_utilization_pct,
         },

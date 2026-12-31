@@ -14,10 +14,9 @@ __pycache__/
 *.sqlite3
 roadwatch.db
 
-# YOLO weights & cache
+# YOLO weights & cache (canonical weight lives at backend/ml/weights/best.pt)
 *.pt
-!backend/ml/weights/*.pt
-!models/*.pt
+!backend/ml/weights/best.pt
 yolov8n.pt
 
 # Node dependencies & production build outputs

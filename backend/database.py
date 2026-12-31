@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 from datetime import datetime, timezone
 from sqlalchemy import create_engine, inspect, text
@@ -49,7 +50,51 @@ _COMPLAINT_NEW_COLUMNS = (
     ("after_image_url", "VARCHAR(512)"),
     ("repair_cost_cr", "FLOAT"),
     ("updated_at", "DATETIME"),
+    ("detection_source", "VARCHAR(48) NOT NULL DEFAULT 'AI-Detected'"),
+    ("needs_human_review", "BOOLEAN NOT NULL DEFAULT 0"),
+    ("ai_confidence", "FLOAT"),
+    ("is_sample_data", "BOOLEAN NOT NULL DEFAULT 0"),
 )
+
+# Synthetic non-personal office placeholders replacing realistic 10-digit Indian mobile numbers
+DEMO_OFFICE_CONTACTS = {
+    "BLR": {
+        "EE": "+91-80-0000-0001 (Demo Office)",
+        "AEE": "+91-80-0000-0002 (Demo Office)",
+        "AE": "+91-80-0000-0003 (Demo Office)",
+    },
+    "MP": {
+        "EE": "+91-7562-000001 (Demo Office)",
+        "AEE": "+91-7562-000002 (Demo Office)",
+        "AE": "+91-7562-000003 (Demo Office)",
+    },
+}
+
+_SEED_TRACKING_IDS = frozenset({
+    "RW-2026-001", "RW-2026-002", "RW-2026-003", "RW-2026-004", "RW-2026-005", "RW-2026-006",
+    "RW-BLR-001", "RW-BLR-002", "RW-BLR-003", "RW-BLR-004",
+})
+
+_NON_TRAINED_CLASSES = frozenset({"Road Cave-in", "Waterlogging"})
+
+_PHONE_DIGIT_PATTERN = re.compile(r"(?:\+?91[\s\-]?)?[6-9]\d{4}[\s\-]?\d{5}")
+
+
+def sanitize_demo_contact(value, role: str = "EE", region: str = "BLR"):
+    """
+    Replaces any realistic 10-digit Indian mobile number with a clearly
+    synthetic non-personal demo office placeholder.
+    """
+    if not value:
+        return None
+    text_val = str(value).strip()
+    if "demo" in text_val.lower() or "example" in text_val.lower():
+        return text_val
+    region_key = "MP" if str(region).upper() == "MP" else "BLR"
+    role_key = role.upper() if role.upper() in ("EE", "AEE", "AE") else "EE"
+    if _PHONE_DIGIT_PATTERN.search(text_val) or re.fullmatch(r"\d{10}", re.sub(r"\D", "", text_val)):
+        return DEMO_OFFICE_CONTACTS[region_key][role_key]
+    return text_val
 
 
 def _get_existing_columns(conn, table_name: str) -> set:
@@ -81,8 +126,10 @@ def run_schema_migrations():
 def backfill_derived_state():
     """
     Idempotently backfills `base_rhi`, `active_complaints_count`, `dlp_status`,
-    and `resolved_at` for legacy rows without changing existing live RHI scores.
+    `resolved_at`, `detection_source`, `ai_confidence`, `needs_human_review`,
+    `is_sample_data`, and sanitized demo engineer contact numbers.
     """
+    from backend.ml.severity import LOW_CONFIDENCE_THRESHOLD
     from backend.models import Complaint, Road
     from backend.state_engine import (
         compute_active_deduction,
@@ -107,8 +154,50 @@ def backfill_derived_state():
                 c.resolved_at = c.updated_at or c.created_at or now_utc
                 dirty = True
 
+            # Mark known seed complaints honestly as sample data
+            if c.tracking_id in _SEED_TRACKING_IDS and not c.is_sample_data:
+                c.is_sample_data = True
+                dirty = True
+
+            # Normalize legacy detection source / ai_confidence / review flags
+            if c.tracking_id in _SEED_TRACKING_IDS and c.damage_type in _NON_TRAINED_CLASSES:
+                if c.detection_source != "User-Reported" or c.ai_confidence is not None:
+                    c.detection_source = "User-Reported"
+                    c.ai_confidence = None
+                    c.needs_human_review = False
+                    dirty = True
+            elif (c.detection_source or "AI-Detected") != "User-Reported":
+                if c.ai_confidence is None and c.confidence is not None and c.confidence > 0:
+                    c.ai_confidence = round(float(c.confidence), 3)
+                    dirty = True
+                if c.ai_confidence is not None and c.ai_confidence < LOW_CONFIDENCE_THRESHOLD:
+                    if not c.needs_human_review:
+                        c.needs_human_review = True
+                        dirty = True
+                    if c.severity in ("Critical", "High"):
+                        c.severity = "Medium"
+                        dirty = True
+            else:
+                if c.ai_confidence is not None:
+                    c.ai_confidence = None
+                    dirty = True
+
         roads = db.query(Road).all()
         for road in roads:
+            # Sanitize any realistic 10-digit Indian mobile numbers in existing DBs
+            sanitized_ee = sanitize_demo_contact(road.ee_contact, role="EE", region=road.region)
+            sanitized_aee = sanitize_demo_contact(road.aee_contact, role="AEE", region=road.region)
+            sanitized_ae = sanitize_demo_contact(road.ae_contact, role="AE", region=road.region)
+            if (
+                sanitized_ee != road.ee_contact
+                or sanitized_aee != road.aee_contact
+                or sanitized_ae != road.ae_contact
+            ):
+                road.ee_contact = sanitized_ee
+                road.aee_contact = sanitized_aee
+                road.ae_contact = sanitized_ae
+                dirty = True
+
             r_complaints = by_road.get(road.id, [])
             active_list = [c for c in r_complaints if is_active_status(c.status)]
             active_count = len(active_list)

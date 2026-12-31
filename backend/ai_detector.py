@@ -1,10 +1,11 @@
+import io
 import os
 import sys
 import uuid
-import math
 from datetime import datetime, timedelta, timezone
-from typing import List, Dict, Any, Tuple, Optional
-from PIL import Image, ImageDraw, ImageFont
+from typing import Any, Dict, List, Optional
+
+from PIL import Image, ImageDraw
 
 # Directory configuration
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -12,306 +13,302 @@ PROJECT_ROOT = os.path.dirname(BASE_DIR)
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
+from backend.ml.severity import (
+    CANONICAL_WEIGHTS_PATH,
+    LOW_CONFIDENCE_THRESHOLD,
+    MIN_DETECTION_CONF,
+    SEVERITY_RANK,
+    USER_REPORTABLE_CLASSES,
+    compute_severity_and_sla,
+    get_supported_ai_classes,
+    get_supported_canonical_classes,
+    map_raw_class_to_defect,
+    score_detection,
+)
+
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 EVIDENCE_DIR = os.path.join(STATIC_DIR, "evidence")
 os.makedirs(EVIDENCE_DIR, exist_ok=True)
 
-# 5 Target Classes for RoadWatch AI
-ROAD_CLASSES = ["Pothole", "Crack", "Waterlogging", "Missing Signage", "Road Cave-in"]
-
-# Weight paths: prioritize newly added backend/ml/weights/best.pt
-ML_WEIGHTS_PATH = os.path.join(BASE_DIR, "ml", "weights", "best.pt")
-ROOT_MODELS_PATH = os.path.join(os.path.dirname(BASE_DIR), "models", "roadwatch_yolov8.pt")
-ML_LAST_WEIGHTS_PATH = os.path.join(BASE_DIR, "ml", "weights", "last.pt")
+# Single canonical weight path across the entire repository
+ML_WEIGHTS_PATH = CANONICAL_WEIGHTS_PATH
 
 _yolo_model = None
 _model_load_attempted = False
-_model_source_path = None
+_model_source_path: Optional[str] = None
+
 
 def get_yolo_model():
     """
-    Lazy loader for YOLOv8 model.
-    Checks backend/ml/weights/best.pt first, then models/roadwatch_yolov8.pt,
-    then backend/ml/weights/last.pt, falling back to yolov8n.pt.
+    Lazy loader for the single canonical trained YOLOv8 weight file:
+    `backend/ml/weights/best.pt`.
+    Never falls back to fake detections or alternate duplicate weights.
     """
     global _yolo_model, _model_load_attempted, _model_source_path
     if _model_load_attempted:
         return _yolo_model
 
     _model_load_attempted = True
+    if not os.path.exists(ML_WEIGHTS_PATH):
+        print(f"[RoadWatch AI Error] Canonical weights missing at: {ML_WEIGHTS_PATH}")
+        _yolo_model = None
+        _model_source_path = None
+        return None
+
     try:
         from ultralytics import YOLO
-        if os.path.exists(ML_WEIGHTS_PATH):
-            _model_source_path = ML_WEIGHTS_PATH
-            print(f"[RoadWatch AI] Loading trained YOLOv8 weights from ml folder: {ML_WEIGHTS_PATH}")
-            _yolo_model = YOLO(ML_WEIGHTS_PATH)
-        elif os.path.exists(ROOT_MODELS_PATH):
-            _model_source_path = ROOT_MODELS_PATH
-            print(f"[RoadWatch AI] Loading custom YOLOv8 weights from models: {ROOT_MODELS_PATH}")
-            _yolo_model = YOLO(ROOT_MODELS_PATH)
-        elif os.path.exists(ML_LAST_WEIGHTS_PATH):
-            _model_source_path = ML_LAST_WEIGHTS_PATH
-            print(f"[RoadWatch AI] Loading fallback weights: {ML_LAST_WEIGHTS_PATH}")
-            _yolo_model = YOLO(ML_LAST_WEIGHTS_PATH)
-        else:
-            _model_source_path = "yolov8n.pt"
-            print("[RoadWatch AI] Custom weights not found. Loading fallback yolov8n.pt...")
-            _yolo_model = YOLO("yolov8n.pt")
-        print(f"[RoadWatch AI] YOLOv8 Model initialized successfully from {_model_source_path}.")
+
+        print(f"[RoadWatch AI] Loading canonical YOLOv8 weights: {ML_WEIGHTS_PATH}")
+        _yolo_model = YOLO(ML_WEIGHTS_PATH)
+        _model_source_path = ML_WEIGHTS_PATH
+        print(
+            f"[RoadWatch AI] Model ready. Trained classes: {get_supported_ai_classes(_yolo_model)}"
+        )
     except Exception as e:
-        print(f"[RoadWatch AI Warning] YOLO model could not be loaded: {e}. Falling back to Smart Heuristic Detector.")
+        print(f"[RoadWatch AI Error] Could not load YOLOv8 model: {e}")
         _yolo_model = None
+        _model_source_path = None
 
     return _yolo_model
 
-def compute_severity_and_sla(damage_type: str, area_pct: float, conf: float, raw_class: str = "") -> Tuple[str, int]:
-    """
-    Compute severity (Low, Medium, High, Critical) and SLA (in hours) based on:
-    - damage_type and specific damage subtype (e.g. Alligator Crack)
-    - bounding-box area percentage relative to full image
-    - confidence score
-
-    Rules from 40% Scope:
-    - 'Road Cave-in' or area >= 15% -> Critical (SLA: 48 Hours)
-    - 'Pothole' / 'Waterlogging' with area 7–15%, or Alligator Crack with area >= 6% -> High (SLA: 7 Days / 168 Hours)
-    - 'Crack' / 'Missing Signage' or area 3–7% -> Medium (SLA: 15 Days / 360 Hours)
-    - Area < 3% -> Low (SLA: 30 Days / 720 Hours)
-    """
-    raw_lower = raw_class.lower() if raw_class else damage_type.lower()
-
-    if damage_type == "Road Cave-in" or area_pct >= 15.0 or ("alligator" in raw_lower and area_pct >= 10.0 and conf > 0.80):
-        return "Critical", 48
-    elif (damage_type in ["Pothole", "Waterlogging"] and area_pct >= 7.0) or ("alligator" in raw_lower and area_pct >= 5.0) or (damage_type == "Pothole" and conf >= 0.80 and area_pct >= 4.0):
-        return "High", 7 * 24
-    elif damage_type in ["Crack", "Missing Signage"] or (3.0 <= area_pct < 7.0):
-        return "Medium", 15 * 24
-    else:
-        return "Low", 30 * 24
-
-def heuristic_damage_detect(img: Image.Image, filename_hint: str = "") -> List[Dict[str, Any]]:
-    """
-    Smart fallback detector that analyzes image properties (or checks filename hints)
-    to produce realistic, deterministic bounding boxes and damage tags so live demos
-    NEVER fail, even without GPU/WiFi/weights.
-    """
-    w, h = img.size
-    name_lower = filename_hint.lower()
-
-    # Determine class from filename hint or pseudo-heuristic
-    if "cave" in name_lower or "sinkhole" in name_lower:
-        damage_type = "Road Cave-in"
-        bbox = [int(w * 0.18), int(h * 0.42), int(w * 0.82), int(h * 0.85)]
-        conf = 0.94
-    elif "water" in name_lower or "flood" in name_lower:
-        damage_type = "Waterlogging"
-        bbox = [int(w * 0.15), int(h * 0.50), int(w * 0.85), int(h * 0.88)]
-        conf = 0.91
-    elif "crack" in name_lower:
-        damage_type = "Crack"
-        bbox = [int(w * 0.25), int(h * 0.35), int(w * 0.75), int(h * 0.65)]
-        conf = 0.88
-    elif "sign" in name_lower:
-        damage_type = "Missing Signage"
-        bbox = [int(w * 0.65), int(h * 0.15), int(w * 0.92), int(h * 0.55)]
-        conf = 0.86
-    elif "pothole" in name_lower:
-        damage_type = "Pothole"
-        bbox = [int(w * 0.28), int(h * 0.48), int(w * 0.72), int(h * 0.82)]
-        conf = 0.93
-    else:
-        # Default realistic pothole on lower road section
-        damage_type = "Pothole"
-        bbox = [int(w * 0.24), int(h * 0.45), int(w * 0.76), int(h * 0.78)]
-        conf = 0.89
-
-    bw = bbox[2] - bbox[0]
-    bh = bbox[3] - bbox[1]
-    area_pct = (bw * bh) / (w * h) * 100.0
-    severity, sla_hours = compute_severity_and_sla(damage_type, area_pct, conf)
-
-    return [{
-        "class": damage_type,
-        "confidence": conf,
-        "box": bbox,  # [x1, y1, x2, y2]
-        "area_percentage": round(area_pct, 2),
-        "severity": severity,
-        "sla_hours": sla_hours
-    }]
 
 def draw_damage_annotations(img: Image.Image, detections: List[Dict[str, Any]]) -> Image.Image:
     """
-    Renders professional bounding boxes, class tag badges, severity labels,
-    and a RoadWatch AI telemetry HUD overlay.
+    Renders bounding boxes, class tag badges, severity / review labels,
+    and a RoadWatch Civic Audit telemetry HUD overlay.
     """
     annotated = img.convert("RGB").copy()
     draw = ImageDraw.Draw(annotated)
-    w, h = annotated.size
+    w, _ = annotated.size
 
-    # Severity Colors (RGB)
-    COLOR_MAP = {
-        "Critical": (239, 68, 68),   # Red
-        "High": (249, 115, 22),      # Orange
-        "Medium": (245, 158, 11),    # Amber
-        "Low": (16, 185, 129),       # Emerald
+    color_map = {
+        "Critical": (185, 28, 28),   # Crimson
+        "High": (194, 120, 3),       # Amber-orange
+        "Medium": (180, 138, 62),    # Civic gold
+        "Low": (16, 117, 72),        # Forest emerald
     }
 
-    # Bounding Boxes
     for det in detections:
         box = det["box"]
         x1, y1, x2, y2 = box
         sev = det["severity"]
-        color = COLOR_MAP.get(sev, (239, 68, 68))
+        needs_review = bool(det.get("needs_human_review"))
+        color = (194, 120, 3) if needs_review else color_map.get(sev, (185, 28, 28))
         subtype = det.get("subtype", det["class"])
         display_name = subtype if subtype and subtype != det["class"] else det["class"]
-        label = f"{display_name} ({int(det['confidence'] * 100)}%) | {sev.upper()} - {det['sla_hours']}h SLA"
+        review_tag = " [REVIEW]" if needs_review else ""
+        label = (
+            f"{display_name} ({int(det['confidence'] * 100)}%) | "
+            f"{sev.upper()} - {det['sla_hours']}h SLA{review_tag}"
+        )
 
-        # Multi-line border for visibility
         for i in range(4):
             draw.rectangle([x1 - i, y1 - i, x2 + i, y2 + i], outline=color)
 
-        # Label Banner
-        text_w = len(label) * 8 + 16
+        text_w = min(w - max(0, x1), len(label) * 7 + 16)
         text_h = 24
         label_y1 = max(0, y1 - text_h)
-        draw.rectangle([x1, label_y1, x1 + text_w, label_y1 + text_h], fill=color)
-        draw.text((x1 + 6, label_y1 + 4), label, fill=(255, 255, 255))
+        draw.rectangle([x1, label_y1, x1 + max(text_w, 120), label_y1 + text_h], fill=color)
+        draw.text((x1 + 6, label_y1 + 5), label, fill=(255, 255, 255))
 
-    # Top Telemetry HUD Overlay
+    # Top Civic Audit HUD Overlay
     hud_h = 42
-    draw.rectangle([0, 0, w, hud_h], fill=(15, 23, 42))  # Dark Slate
-    draw.line([0, hud_h, w, hud_h], fill=(16, 185, 129), width=2)  # Emerald accent
+    draw.rectangle([0, 0, w, hud_h], fill=(15, 35, 66))
+    draw.line([0, hud_h, w, hud_h], fill=(180, 138, 62), width=2)
 
-    hud_title = "ROADWATCH AI (YOLOv8) | CIVIC DEFECT AUDIT ENGINE"
-    draw.text((14, 6), hud_title, fill=(52, 211, 153))
+    draw.text((14, 6), "ROADWATCH AI (YOLOv8) | CIVIC DEFECT AUDIT ENGINE", fill=(180, 138, 62))
 
     max_sev = detections[0]["severity"] if detections else "None"
-    tot_det = len(detections)
-    hud_stat = f"Detections: {tot_det} | Highest Severity: {max_sev} | Timestamp: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+    any_review = any(d.get("needs_human_review") for d in detections)
+    review_note = " | HUMAN REVIEW REQUIRED" if any_review else ""
+    hud_stat = (
+        f"Detections: {len(detections)} | Severity: {max_sev}{review_note} | "
+        f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+    )
     draw.text((14, 22), hud_stat, fill=(226, 232, 240))
 
     return annotated
 
-def detect_road_damage(image_input, filename_hint: str = "upload.jpg") -> Dict[str, Any]:
+
+def _save_jpeg(img: Image.Image, prefix: str = "rw_evidence") -> tuple[str, str]:
+    filename = f"{prefix}_{uuid.uuid4().hex[:10]}.jpg"
+    file_path = os.path.join(EVIDENCE_DIR, filename)
+    img.convert("RGB").save(file_path, "JPEG", quality=90)
+    return f"/static/evidence/{filename}", file_path
+
+
+def detect_road_damage(
+    image_input,
+    filename_hint: str = "upload.jpg",
+    save_preview_when_empty: bool = False,
+) -> Dict[str, Any]:
     """
-    Primary API detection function:
-    - Accepts PIL Image, file path, or bytes
-    - Runs YOLOv8 or smart heuristic fallback
-    - Annotates bounding boxes + telemetry HUD
-    - Saves output image to static/evidence/<id>.jpg
-    - Returns structured detection payload
+    Runs honest YOLOv8 defect detection on the provided image:
+    - Accepts PIL Image, file path, or raw bytes.
+    - Uses ONLY canonical `backend/ml/weights/best.pt` and `MIN_DETECTION_CONF` (0.25).
+    - NEVER guesses classes from filenames or invents fallback potholes.
+    - When no defect is detected above threshold, returns `detected: False`,
+      `status: "no_damage_detected"`, `severity: None`, `detections: []`.
+    - When confidence < LOW_CONFIDENCE_THRESHOLD (0.45), flags `needs_human_review: True`
+      and caps severity at `Medium` via `backend.ml.severity.score_detection`.
     """
     if isinstance(image_input, str):
         img = Image.open(image_input)
     elif isinstance(image_input, bytes):
-        import io
         img = Image.open(io.BytesIO(image_input))
     else:
         img = image_input
 
     img_rgb = img.convert("RGB")
     w, h = img_rgb.size
-    total_area = w * h
+    total_area = max(1, w * h)
 
     model = get_yolo_model()
+    supported_ai_classes = get_supported_ai_classes(model)
+    supported_canonical_classes = get_supported_canonical_classes(model)
     detections: List[Dict[str, Any]] = []
+    model_error: Optional[str] = None
 
-    if model is not None:
+    if model is None:
+        model_error = "AI model weights are unavailable at backend/ml/weights/best.pt."
+    else:
         try:
-            results = model(img_rgb, conf=0.20, verbose=False)
+            results = model(img_rgb, conf=MIN_DETECTION_CONF, verbose=False)
             res = results[0]
             boxes = res.boxes
 
-            if len(boxes) > 0:
+            if boxes is not None and len(boxes) > 0:
                 for b in boxes:
                     cls_id = int(b.cls[0].item())
                     conf = float(b.conf[0].item())
+                    if conf < MIN_DETECTION_CONF:
+                        continue
+
                     xyxy = b.xyxy[0].tolist()
                     x1, y1, x2, y2 = [int(v) for v in xyxy]
 
-                    # Map class if custom weights or COCO fallback
                     if hasattr(model, "names") and cls_id in model.names:
-                        raw_class = model.names[cls_id]
+                        raw_class = str(model.names[cls_id])
                     else:
-                        raw_class = "pothole"
+                        continue
 
-                    raw_lower = raw_class.lower()
-
-                    # Exact classification mapping from trained YOLOv8 model classes
-                    if "crack" in raw_lower:
-                        damage_type = "Crack"
-                        subtype = raw_class.replace("_", " ").title()
-                    elif "pothole" in raw_lower:
-                        damage_type = "Pothole"
-                        subtype = "Pothole"
-                    elif "cave" in raw_lower or "sinkhole" in raw_lower:
-                        damage_type = "Road Cave-in"
-                        subtype = "Road Cave-in"
-                    elif "water" in raw_lower or "flood" in raw_lower:
-                        damage_type = "Waterlogging"
-                        subtype = "Waterlogging"
-                    elif "sign" in raw_lower or "mark" in raw_lower or "blur" in raw_lower:
-                        damage_type = "Missing Signage"
-                        subtype = raw_class.replace("_", " ").title()
-                    elif raw_class in ROAD_CLASSES:
-                        damage_type = raw_class
-                        subtype = raw_class
-                    else:
-                        damage_type = "Pothole"
-                        subtype = raw_class.replace("_", " ").title()
-
+                    damage_type, subtype = map_raw_class_to_defect(raw_class)
                     bw = max(1, x2 - x1)
                     bh = max(1, y2 - y1)
                     area_pct = (bw * bh) / total_area * 100.0
-                    severity, sla_hours = compute_severity_and_sla(damage_type, area_pct, conf, raw_class=raw_class)
+                    scored = score_detection(damage_type, area_pct, conf, raw_class=raw_class)
 
                     detections.append({
                         "class": damage_type,
+                        "damage_type": damage_type,
                         "subtype": subtype,
                         "raw_class": raw_class,
                         "confidence": round(conf, 3),
                         "box": [x1, y1, x2, y2],
+                        "bbox": [x1, y1, x2, y2],
                         "area_percentage": round(area_pct, 2),
-                        "severity": severity,
-                        "sla_hours": sla_hours
+                        "severity": scored["severity"],
+                        "raw_severity": scored["raw_severity"],
+                        "severity_capped": scored["severity_capped"],
+                        "needs_human_review": scored["needs_human_review"],
+                        "sla_hours": scored["sla_hours"],
+                        "sla": scored["sla_label"],
+                        "route_to": scored["route_to"],
                     })
         except Exception as e:
-            print(f"[RoadWatch AI] YOLO inference error: {e}. Switching to heuristic fallback.")
+            print(f"[RoadWatch AI] YOLO inference error: {e}")
+            model_error = f"AI inference error: {e}"
             detections = []
 
-    # If YOLO produced no detections or model is unavailable, run heuristic detector
+    # Honest empty detection result — zero fake fallbacks!
     if not detections:
-        detections = heuristic_damage_detect(img_rgb, filename_hint)
+        preview_url = None
+        preview_path = None
+        if save_preview_when_empty:
+            preview_copy = img_rgb.copy()
+            preview_copy.thumbnail((1600, 1600))
+            preview_url, preview_path = _save_jpeg(preview_copy, prefix="rw_preview")
 
-    # Sort detections by severity priority: Critical > High > Medium > Low
-    priority = {"Critical": 4, "High": 3, "Medium": 2, "Low": 1}
-    detections.sort(key=lambda d: (priority.get(d["severity"], 0), d["area_percentage"]), reverse=True)
+        message = model_error or "No road damage detected in this image."
+        return {
+            "success": True,
+            "detected": False,
+            "status": "model_unavailable" if model_error else "no_damage_detected",
+            "message": message,
+            "primary_damage": None,
+            "primary_defect": None,
+            "subtype": None,
+            "severity": None,
+            "raw_severity": None,
+            "severity_capped": False,
+            "needs_human_review": False,
+            "confidence": None,
+            "sla_hours": None,
+            "sla_deadline": None,
+            "area_percentage": 0.0,
+            "model_source": _model_source_path,
+            "detections": [],
+            "annotated_image_url": preview_url,
+            "evidence_image_url": preview_url,
+            "evidence_file_path": preview_path,
+            "supported_ai_classes": supported_ai_classes,
+            "supported_canonical_classes": supported_canonical_classes,
+            "user_reportable_classes": USER_REPORTABLE_CLASSES,
+            "min_detection_conf": MIN_DETECTION_CONF,
+            "low_confidence_threshold": LOW_CONFIDENCE_THRESHOLD,
+        }
 
-    primary_detection = detections[0]
-    overall_severity = primary_detection["severity"]
-    sla_hours = primary_detection["sla_hours"]
+    # Sort detections by severity priority, then bbox area, then confidence
+    detections.sort(
+        key=lambda d: (
+            SEVERITY_RANK.get(d["severity"], 0),
+            d["area_percentage"],
+            d["confidence"],
+        ),
+        reverse=True,
+    )
+
+    primary = detections[0]
+    overall_severity = primary["severity"]
+    sla_hours = primary["sla_hours"]
     sla_deadline = datetime.now(timezone.utc) + timedelta(hours=sla_hours)
 
-    # Draw annotations
     annotated_img = draw_damage_annotations(img_rgb, detections)
+    evidence_url, evidence_path = _save_jpeg(annotated_img, prefix="rw_evidence")
 
-    # Save to static/evidence
-    evidence_filename = f"rw_evidence_{uuid.uuid4().hex[:10]}.jpg"
-    evidence_path = os.path.join(EVIDENCE_DIR, evidence_filename)
-    annotated_img.save(evidence_path, "JPEG", quality=90)
-
-    evidence_url = f"/static/evidence/{evidence_filename}"
+    needs_review = bool(primary["needs_human_review"])
+    message = (
+        f"Low-confidence detection ({int(round(primary['confidence'] * 100))}%) — "
+        f"flagged for human review. Severity capped at {overall_severity}."
+        if needs_review
+        else f"Detected {primary['class']} ({int(round(primary['confidence'] * 100))}% confidence)."
+    )
 
     return {
         "success": True,
-        "primary_damage": primary_detection["class"],
-        "subtype": primary_detection.get("subtype", primary_detection["class"]),
+        "detected": True,
+        "status": "damage_detected",
+        "message": message,
+        "primary_damage": primary["class"],
+        "primary_defect": primary["class"],
+        "subtype": primary["subtype"],
+        "raw_class": primary["raw_class"],
         "severity": overall_severity,
-        "confidence": primary_detection["confidence"],
+        "raw_severity": primary["raw_severity"],
+        "severity_capped": primary["severity_capped"],
+        "needs_human_review": needs_review,
+        "confidence": primary["confidence"],
         "sla_hours": sla_hours,
         "sla_deadline": sla_deadline.isoformat(),
-        "area_percentage": primary_detection["area_percentage"],
-        "model_source": _model_source_path or "Trained YOLOv8 (best.pt)",
+        "area_percentage": primary["area_percentage"],
+        "model_source": _model_source_path,
         "detections": detections,
+        "annotated_image_url": evidence_url,
         "evidence_image_url": evidence_url,
-        "evidence_file_path": evidence_path
+        "evidence_file_path": evidence_path,
+        "supported_ai_classes": supported_ai_classes,
+        "supported_canonical_classes": supported_canonical_classes,
+        "user_reportable_classes": USER_REPORTABLE_CLASSES,
+        "min_detection_conf": MIN_DETECTION_CONF,
+        "low_confidence_threshold": LOW_CONFIDENCE_THRESHOLD,
     }
